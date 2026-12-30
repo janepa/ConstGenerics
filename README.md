@@ -15,20 +15,6 @@
 
 ![Visual Studio](assets/vs-screenshot.png)
 
-```csharp
-var ok = new Response<string, 200>("Hello");
-var missing = new Response<string, 404>("Nothing here");
-Console.WriteLine(missing.IsError);          // True
-Console.WriteLine(ok.GetType() == missing.GetType()); // False: these are different types
-
-public class Response<T, int Status>(T body)
-{
-    public T Body => body;
-    public int Code => Status;
-    public bool IsError => Status >= 400;
-}
-```
-
 ## Quick start
 
 Add the package to a project that targets .NET 8 or later:
@@ -42,6 +28,22 @@ If you use Rider, [restart it once](#jetbrains-rider) and accept the plugin that
 If you remove the package, or comment out its `PackageReference`, the project is ordinary C# again.
 
 ## Examples
+
+A different type for each status code:
+
+```csharp
+var ok = new Response<string, 200>("Hello");
+var missing = new Response<string, 404>("Nothing here");
+Console.WriteLine(missing.IsError);          // True
+Console.WriteLine(ok.GetType() == missing.GetType()); // False: these are different types
+
+public class Response<T, int Status>(T body)
+{
+    public T Body => body;
+    public int Code => Status;
+    public bool IsError => Status >= 400;
+}
+```
 
 Sizes that are part of a type, and that have to match:
 
