@@ -12,6 +12,8 @@
   <a href="LICENSE.txt"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
 </p>
 
+![Visual Studio](assets/vs-screenshot.png)
+
 ```csharp
 var ok = new Response<string, 200>("Hello");
 var missing = new Response<string, 404>("Nothing here");
