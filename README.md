@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/janepa/ConstGenerics/actions/workflows/ci.yml"><img alt="Build status" src="https://github.com/janepa/ConstGenerics/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/janepa/ConstGenerics/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjanepa%2FConstGenerics%2Fbadges%2Ftests.json"></a>
   <a href="https://www.nuget.org/packages/ConstGenerics"><img alt="NuGet" src="https://img.shields.io/nuget/vpre/ConstGenerics?label=NuGet"></a>
   <a href="LICENSE.txt"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
 </p>
