@@ -6,7 +6,7 @@ name: Rider plugin
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
     paths: &paths
       - 'src/ConstGenerics.Rider/**'
       - 'src/Shared/**'
