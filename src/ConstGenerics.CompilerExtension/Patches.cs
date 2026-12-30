@@ -118,6 +118,7 @@ internal static partial class Patches
         new(typeof(SymbolDisplayVisitor), nameof(SymbolDisplayVisitor.VisitNamedType), prefix: nameof(DisplayConstant), overload: m => m.GetParameters().Length == 1),
         new(typeof(SymbolDisplayVisitor), nameof(SymbolDisplayVisitor.AddTypeArguments), prefix: nameof(BeforeTypeArguments), finalizer: nameof(AfterTypeArguments)),
         new(typeof(SymbolDisplayVisitor), nameof(SymbolDisplayVisitor.AddTypeParameterVarianceIfNeeded), postfix: nameof(DisplayParameterType)),
+        new(typeof(SymbolDisplayVisitor), nameof(SymbolDisplayVisitor.VisitTypeParameter), postfix: nameof(DisplayParameterName)),
         new(typeof(SymbolDisplayVisitor), nameof(SymbolDisplayVisitor.TypeParameterHasConstraints), postfix: nameof(HideConstraint)),
     ];
 

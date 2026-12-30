@@ -5,6 +5,8 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <RootNamespace>ConstGenerics.Tests</RootNamespace>
+    <!-- Only for the colours of the C# in strings (lang=c#-test): an editor reads it with the symbols of the project. -->
+    <DefineConstants>$(DefineConstants);CONST_GENERICS</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

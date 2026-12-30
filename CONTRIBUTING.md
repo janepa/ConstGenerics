@@ -74,6 +74,7 @@ Every project copies its output to `artifacts/package/<configuration>`, in the l
 | How types are shown in errors and tooltips | `Patches.Display.cs` |
 | What the compiler's messages say | `Patches.Messages.cs` |
 | What Go to Definition, Rename and Find References see | `Patches.SemanticModel.cs` |
+| Colours | `Patches.Editor.cs` |
 | The completion list | `ConstantCompletion.cs` |
 | What Visual Studio does when the package is installed | `CompilerExtension.cs`, then `EditorSupportImplementation.cs` |
 | How the package gets into a build | `ConstGenerics.targets` in `src/ConstGenerics.Package/build` |
@@ -131,7 +132,7 @@ Visual Studio skips the design-time build when nothing has changed since the las
 
 While Visual Studio loads a project, its files are there before its symbols are. `LoadingProjects` recognizes such a project by its options, and reports nothing for it.
 
-In a solution with many projects, Visual Studio can check the open file before the design-time build of its project starts. The package can't do anything before that build, so then errors show for about a second.
+In a solution with many projects, Visual Studio can check the open file before the design-time build of its project starts. The package can't do anything before that build, so then errors show for about a second. Only an extension of Visual Studio itself could: when the service is extended before the solution opens, there are no such errors.
 
 ### Removing the package
 

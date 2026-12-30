@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -12,6 +13,7 @@ namespace ConstGenerics.Tests;
 /// <summary>While someone types, the code is incomplete most of the time. That must never be an exception, which an editor shows as a crash.</summary>
 public sealed class TypingTests
 {
+    [StringSyntax(Language.CSharp)]
     private const string Code = """
         using System; using System.Collections.Generic;
         class Container<T, T Value> { public T Get() => Value; }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -15,6 +16,7 @@ public sealed class LibraryTests
         public static class Tools { public static int Twice<int N>() => N * 2; public static T Same<T, T V>() => V; }
         """);
 
+    // lang=c#-test
     [Theory]
     [InlineData("class A { object x = new Container<int, 400>().Get() + new Response<int, 'm'>().Code; }")]
     [InlineData("class A { Response<string, 404> x = new Missing(); }")]
@@ -23,12 +25,12 @@ public sealed class LibraryTests
     public void Accepts(string code) => Assert.Empty(Language.Problems(Language.Compile(code, null, Library)));
 
     [Theory]
-    [InlineData("class A { Response<int, \"s\"> x; }", "CG0002 'Status' is a constant of type 'int', so it can't be \"s\"")]
-    [InlineData("class A { Container<int, null> x; }", "CG0002 'Value' is a constant of type 'int', so it can't be null")]
-    [InlineData("class A { Response<string, 500> x = new Missing(); }", "CS0029 Cannot implicitly convert type 'Missing' to 'Response<string, 500>'")]
+    [InlineData(/*lang=c#-test*/ "class A { Response<int, \"s\"> x; }", "CG0002 'Status' is a constant of type 'int', so it can't be \"s\"")]
+    [InlineData(/*lang=c#-test*/ "class A { Container<int, null> x; }", "CG0002 'Value' is a constant of type 'int', so it can't be null")]
+    [InlineData(/*lang=c#-test*/ "class A { Response<string, 500> x = new Missing(); }", "CS0029 Cannot implicitly convert type 'Missing' to 'Response<string, 500>'")]
     public void Reports(string code, string expected) => Assert.Contains(expected, Language.Problems(Language.Compile(code, null, Library)));
 
-    private static MetadataReference Compile(string code)
+    private static MetadataReference Compile([StringSyntax(Language.CSharp)] string code)
     {
         using var output = new MemoryStream();
         Assert.Empty(Language.Compile(code).Emit(output).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -14,7 +15,14 @@ namespace ConstGenerics.Tests;
 /// <summary>Compiles code with the extended compiler, in this process, and runs it.</summary>
 internal static class Language
 {
+    /// <summary>
+    /// With <see cref="StringSyntaxAttribute"/> on a parameter or a constant, the editor shows the text as C#. For other strings,
+    /// such as those in an <c>[InlineData]</c>, a comment does it: <c>lang=c#-test</c>, above the test or before the string.
+    /// </summary>
+    public const string CSharp = "C#-test";
+
     /// <summary>What most tests use.</summary>
+    [StringSyntax(CSharp)]
     public const string Prelude = """
         using System; using System.Collections.Generic; using System.Linq;
         public class Container<T, T Value> { public T Get() => Value; }
@@ -51,7 +59,7 @@ internal static class Language
         }
     }
 
-    public static CSharpCompilation Compile(string code, CSharpParseOptions? options = null, params MetadataReference[] libraries) => CSharpCompilation.Create(
+    public static CSharpCompilation Compile([StringSyntax(CSharp)] string code, CSharpParseOptions? options = null, params MetadataReference[] libraries) => CSharpCompilation.Create(
         $"Test{Guid.NewGuid():N}",
         [CSharpSyntaxTree.ParseText(code, options ?? Installed)],
         [.. References, .. libraries],
@@ -69,10 +77,10 @@ internal static class Language
     }
 
     /// <summary>The value of an expression.</summary>
-    public static object? Evaluate(string expression, string declarations = "") => Run($"return {expression};", declarations);
+    public static object? Evaluate([StringSyntax(CSharp)] string expression, [StringSyntax(CSharp)] string declarations = "") => Run($"return {expression};", declarations);
 
     /// <summary>What some statements return.</summary>
-    public static object? Run(string statements, string declarations = "") =>
+    public static object? Run([StringSyntax(CSharp)] string statements, [StringSyntax(CSharp)] string declarations = "") =>
         Load(Compile($"{Prelude}{declarations}\npublic static class Program {{ public static object? Run() {{ {statements} }} }}")).GetType("Program")!.GetMethod("Run")!.Invoke(null, null);
 
     private static Assembly Load(CSharpCompilation compilation)

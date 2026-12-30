@@ -6,6 +6,7 @@ namespace ConstGenerics.Tests;
 /// <summary>What can be between the <c>&lt;&gt;</c>, and what it's then worth.</summary>
 public sealed class ConstantTests
 {
+    // lang=c#-test
     [Theory]
     [InlineData("int", "400", 400)]
     [InlineData("int", "0", 0)]
@@ -43,6 +44,7 @@ public sealed class ConstantTests
     [InlineData("DayOfWeek", "0", DayOfWeek.Sunday)]
     public void Literals(string type, string constant, object? expected) => Assert.Equal(expected, Language.Evaluate($"new Container<{type}, {constant}>().Get()"));
 
+    // lang=c#-test
     [Theory]
     [InlineData("int", "-1", -1)]
     [InlineData("int", "1 + 2", 3)]
@@ -72,6 +74,7 @@ public sealed class ConstantTests
     [Fact]
     public void AnEnumOfTheProgram() => Assert.Equal("Green Red", Language.Evaluate("new Container<Color, Color.Green>().Get() + \" \" + new Container<object, Color.Red>().Get()"));
 
+    // lang=c#-test
     [Theory]
     [InlineData("Container<int, 'm'>", "Container<int, 109>", true)]
     [InlineData("Container<int, default>", "Container<int, 0>", true)]

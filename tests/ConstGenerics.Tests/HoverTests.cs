@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -15,6 +16,7 @@ namespace ConstGenerics.Tests;
 /// <summary>What editors show when the mouse is over a word: the code as it's written, and not the types that stand for constants.</summary>
 public sealed class HoverTests
 {
+    // lang=c#-test
     [Theory]
     [InlineData("class $$Response<T, int Status> { }", "class Response<T, int Status>")]
     [InlineData("class Setting<$$T, T Value> { }", "T in Setting<T, T Value>")]
@@ -60,7 +62,7 @@ public sealed class HoverTests
         return string.Join(" | ", sections.Where(text => text.Length > 0));
     }
 
-    private static Document Open(string code, params string[] others)
+    private static Document Open([StringSyntax(Language.CSharp)] string code, params string[] others)
     {
         var workspace = new AdhocWorkspace(MefHostServices.DefaultHost);
         Project project = workspace.AddProject("Test", LanguageNames.CSharp)

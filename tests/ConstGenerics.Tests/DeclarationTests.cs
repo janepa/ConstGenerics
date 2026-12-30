@@ -5,6 +5,7 @@ namespace ConstGenerics.Tests;
 /// <summary>Where parameters such as <c>int N</c> can be declared, and how code uses them.</summary>
 public sealed class DeclarationTests
 {
+    // lang=c#-test
     [Theory]
     [InlineData("class A<int N> { public int P => N; }", "new A<5>().P", 5)]
     [InlineData("struct A<int N> { public int P => N; }", "new A<5>().P", 5)]
@@ -23,6 +24,7 @@ public sealed class DeclarationTests
     [InlineData("[AttributeUsage(AttributeTargets.GenericParameter)] class MarkAttribute : Attribute; class A<[Mark] int N> { public int P => N; }", "new A<5>().P", 5)]
     public void Types(string declaration, string expression, object expected) => Assert.Equal(expected, Language.Evaluate(expression, declaration));
 
+    // lang=c#-test
     [Theory]
     [InlineData("Tools.Twice<21>()", 42)]
     [InlineData("Tools.Twice<'m'>()", 218)]
@@ -85,6 +87,7 @@ public sealed class DeclarationTests
         }
         """));
 
+    // lang=c#-test
     [Theory]
     [InlineData("o is Container<int, 5>", true)]
     [InlineData("o is Container<int, 6>", false)]

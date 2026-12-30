@@ -34,7 +34,7 @@ internal sealed class SampleSolution
 
     private static readonly Dictionary<string, (string Items, string File, string Code)> Projects = new()
     {
-        [Library] = (Reference, "Library.cs", """
+        [Library] = (Reference, "Library.cs", /*lang=c#-test*/ """
             namespace Lib;
 
             public class Container<T, T Value> { public T Get() => Value; }
@@ -55,7 +55,7 @@ internal sealed class SampleSolution
 
             public static class Tools { public static int Twice<int N>() => N * 2; }
             """),
-        [Started] = ("<ProjectReference Include=\"../Library/Library.csproj\" />", "Program.cs", """
+        [Started] = ("<ProjectReference Include=\"../Library/Library.csproj\" />", "Program.cs", /*lang=c#-test*/ """
             using System;
             using Lib;
 
@@ -75,7 +75,7 @@ internal sealed class SampleSolution
                 }
             }
             """),
-        [Invalid] = (Reference, "Invalid.cs", """
+        [Invalid] = (Reference, "Invalid.cs", /*lang=c#-test*/ """
             using System.Collections.Generic;
 
             public class Container<T, T Value> { public T Get() => Value; }
@@ -93,7 +93,7 @@ internal sealed class SampleSolution
                 public Container<int, 5> Other = new Container<int, 6>(); //! error
             }
             """),
-        [NoPackage] = ("", "NoPackage.cs", """
+        [NoPackage] = ("", "NoPackage.cs", /*lang=c#-test*/ """
             using System.Collections.Generic;
 
             public class Ordinary
@@ -109,11 +109,11 @@ internal sealed class SampleSolution
                 public Response<int, 404>? Constant; //! error
             }
             """),
-        [Toggled] = (Reference, "Toggled.cs", """
+        [Toggled] = (Reference, "Toggled.cs", /*lang=c#-test*/ """
             public class Buffer<T, int Size> { public int Length => Size; }
             public static class Uses { public static int Length => new Buffer<byte, 256>().Length; }
             """),
-        [Edited] = (Reference, "Edited.cs", """
+        [Edited] = (Reference, "Edited.cs", /*lang=c#-test*/ """
             public class Limited<T, int Capacity>
             {
                 public int Limit => Capacity;

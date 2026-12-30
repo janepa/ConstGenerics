@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -15,6 +16,7 @@ namespace ConstGenerics.Tests;
 /// </summary>
 public sealed class OrdinaryCodeTests
 {
+    // lang=c#-test
     private static readonly string[] ConstGenerics =
     [
         "class A<T, int N> { int M() => N; }",
@@ -30,6 +32,7 @@ public sealed class OrdinaryCodeTests
     ];
 
     /// <summary>Valid code with a lot of &lt; and &gt;.</summary>
+    [StringSyntax(Language.CSharp)]
     private const string Tricky = """
         using System; using System.Collections.Generic; using System.Linq;
         class A
@@ -95,6 +98,7 @@ public sealed class OrdinaryCodeTests
     [InlineData(false)]
     public void AnAssemblyCanHaveAnAttributeOfItsOwn(bool installed)
     {
+        // lang=c#-test
         const string Code = "[assembly: Own(typeof(A))] [assembly: Own(typeof(OwnAttribute))] [System.AttributeUsage(System.AttributeTargets.All, AllowMultiple = true)] class OwnAttribute(System.Type type) : System.Attribute { public System.Type Type => type; } [Own(typeof(A))] class A;";
         Assert.Empty(Language.Problems(Language.Compile(Code, installed ? Language.Installed : Language.Ordinary)));
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -10,6 +11,7 @@ namespace ConstGenerics.Tests;
 /// <summary>Real projects, built with <c>dotnet build</c>: what happens with the package, without it, and when it's removed.</summary>
 public abstract partial class PackageTests
 {
+    [StringSyntax(Language.CSharp)]
     private const string Program = """
         System.Console.WriteLine(new Buffer<byte, 256>().Length);
         class Buffer<T, int Size> { public int Length => Size; }
@@ -60,6 +62,7 @@ public abstract partial class PackageTests
 
     public sealed class Installing : PackageTests
     {
+        /// <summary>With the version of C# that the framework has by default: 12 for .NET 8.</summary>
         [Theory]
         [InlineData("net8.0")]
         [InlineData("net11.0")]
@@ -127,7 +130,7 @@ public abstract partial class PackageTests
         }
     }
 
-    private static string Create(string name, string code, string items = "", string framework = "net11.0")
+    private static string Create(string name, [StringSyntax(Language.CSharp)] string code, string items = "", string framework = "net11.0")
     {
         string folder = Package.CreateFolder(name);
         WriteProject(folder, "App", code, items, framework, framework.StartsWith("net", StringComparison.Ordinal) && !framework.Contains("standard") ? "Exe" : "Library");
@@ -137,7 +140,7 @@ public abstract partial class PackageTests
     /// <summary>Changes only the project file, as commenting out a line in an editor does.</summary>
     private static void Write(string folder, string items) => WriteProject(folder, "App", null, items, "net11.0", "Exe");
 
-    private static void WriteProject(string folder, string name, string? code, string items, string framework, string type)
+    private static void WriteProject(string folder, string name, [StringSyntax(Language.CSharp)] string? code, string items, string framework, string type)
     {
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, name + ".csproj"), $"""
@@ -145,7 +148,6 @@ public abstract partial class PackageTests
               <PropertyGroup>
                 <TargetFramework>{framework}</TargetFramework>
                 <OutputType>{type}</OutputType>
-                <LangVersion>latest</LangVersion>
                 <UseAppHost>false</UseAppHost>
               </PropertyGroup>
               <ItemGroup>

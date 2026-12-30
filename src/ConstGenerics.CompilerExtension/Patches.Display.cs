@@ -58,6 +58,24 @@ internal static partial class Patches
         }
     }
 
+    /// <summary>The name of a constant is coloured as one, also in tooltips.</summary>
+    private static void DisplayParameterName(SymbolDisplayVisitor __instance, ITypeParameterSymbol symbol)
+    {
+        try
+        {
+            int last = __instance.Builder.Count - 1;
+            if (last >= 0 && __instance.Builder[last].Kind == SymbolDisplayPartKind.TypeParameterName
+                && __instance.Format.GenericsOptions.HasFlag(SymbolDisplayGenericsOptions.IncludeTypeConstraints)
+                && FindShownType(symbol) is not null)
+            {
+                __instance.Builder[last] = new SymbolDisplayPart(SymbolDisplayPartKind.ConstantName, symbol, __instance.Builder[last].ToString());
+            }
+        }
+        catch (Exception e) when (CompilerExtension.IsSwallowed(e))
+        {
+        }
+    }
+
     private static void HideConstraint(ITypeParameterSymbol typeParam, ref bool __result)
     {
         try

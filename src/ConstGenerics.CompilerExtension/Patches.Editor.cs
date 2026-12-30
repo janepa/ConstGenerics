@@ -22,20 +22,63 @@ internal static partial class Patches
         yield return new(typeof(CSharpSemanticModel), nameof(CSharpSemanticModel.GetTypeInfo), postfix: nameof(FindType), overload: IsForExpressions);
         static bool IsForExpressions(MethodInfo method) => method.GetParameters()[0].ParameterType == typeof(ExpressionSyntax);
 
-        // Only editors have this assembly.
-        const string Classifier = "Microsoft.CodeAnalysis.CSharp.Classification.Classifiers.NameSyntaxClassifier";
+        // Colours. Only editors have this assembly.
         foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "Microsoft.CodeAnalysis.CSharp.Workspaces"))
         {
-            Type type = assembly.GetType(Classifier) ?? throw new MissingMethodException($"it has no type '{Classifier}'");
-            foreach (MethodInfo method in type.GetMethods(All).Where(m => m.Name == "AddClassifications"))
-            {
-                yield return new(type, method.Name, prefix: nameof(Classify), overload: m => m == method);
-            }
+            Type names = Find("Microsoft.CodeAnalysis.CSharp.Classification.Classifiers.NameSyntaxClassifier");
+            yield return new(names, "AddClassifications", prefix: nameof(SkipLiteral));
+            yield return new(names, "TryClassifySymbol", postfix: nameof(ColourUse), overload: m => m.GetParameters()[1].ParameterType == typeof(ISymbol));
+            yield return new(Find("Microsoft.CodeAnalysis.CSharp.Classification.ClassificationHelpers"), "GetClassification", postfix: nameof(ColourDeclaration));
+
+            Type Find(string name) => assembly.GetType(name) ?? throw new MissingMethodException($"it has no type '{name}'");
         }
     }
 
+    // ---- Colours. The names are those of ClassificationTypeNames, which only editors have.
+
+    private const string ConstantName = "constant name", TypeParameterName = "type parameter name", EnumName = "enum name";
+
     /// <summary>A literal has its own colour, not that of a type.</summary>
-    private static bool Classify(object[] __args) => !__args.Any(static a => a is IdentifierNameSyntax { Identifier: var token } && IsLiteral(token.Kind()));
+    private static bool SkipLiteral(object[] __args) => !__args.Any(static a => a is IdentifierNameSyntax { Identifier: var token } && IsLiteral(token.Kind()));
+
+    /// <summary>In <c>class Setting&lt;T, T Value&gt;</c>, <c>Value</c> is a constant, and the second <c>T</c> is the type parameter before it.</summary>
+    private static void ColourDeclaration(SyntaxToken token, ref string? __result)
+    {
+        if (token.Parent is not TypeParameterSyntax parameter || parameter.VarianceKeyword.Kind() is SyntaxKind.None or SyntaxKind.InKeyword or SyntaxKind.OutKeyword)
+        {
+            return;
+        }
+
+        if (token == parameter.Identifier)
+        {
+            __result = ConstantName;
+        }
+        else if (token.IsKind(SyntaxKind.IdentifierToken))
+        {
+            // Apart from keywords such as 'int', the type of a constant is a type parameter or an enum.
+            bool isParameter = parameter.Ancestors().SelectMany(static node => node.ChildNodes().OfType<TypeParameterListSyntax>())
+                .SelectMany(static list => list.Parameters).Any(p => p.Identifier.ValueText == token.ValueText);
+            __result = isParameter ? TypeParameterName : EnumName;
+        }
+    }
+
+    /// <summary>The <c>Value</c> in <c>return Value;</c>.</summary>
+    /// <param name="__args">The name, its symbol, and the result: a ClassifiedSpan.</param>
+    private static void ColourUse(object?[] __args, bool __result)
+    {
+        try
+        {
+            if (__result && __args[0] is SimpleNameSyntax name && __args[1] is ITypeParameterSymbol symbol && FindShownType(symbol) is not null)
+            {
+                __args[2] = Activator.CreateInstance(__args[2]!.GetType(), ConstantName, name.Identifier.Span);
+            }
+        }
+        catch (Exception e) when (CompilerExtension.IsSwallowed(e))
+        {
+        }
+    }
+
+    // ---- Nodes
 
     private static bool CreateParameter(SyntaxList<AttributeListSyntax> attributeLists, SyntaxToken varianceKeyword, SyntaxToken identifier, ref TypeParameterSyntax __result)
     {

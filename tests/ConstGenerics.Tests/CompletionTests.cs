@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -11,8 +12,10 @@ namespace ConstGenerics.Tests;
 /// <summary>The completion list that Roslyn makes with the provider of ConstGenerics.Editor.</summary>
 public sealed class CompletionTests
 {
+    [StringSyntax(Language.CSharp)]
     private const string Declarations = "class Buffer<T, int Size> { } class Limits { public const int Max = 64; public static int NotConst; } enum Color { Red } ";
 
+    // lang=c#-test
     [Theory]
     [InlineData("class A { Buffer<byte, Limits.$$> a; }", "Max")]
     [InlineData("class A { Buffer<byte, Limits.M$$ }", "Max")]
@@ -24,12 +27,13 @@ public sealed class CompletionTests
     [InlineData("class A { Buffer<Color, Color.$$> a; }", "Red")]
     public async Task OffersConstants(string code, string expected) => Assert.Contains(expected, await Complete(code));
 
+    // lang=c#-test
     [Theory]
     [InlineData("class A { const int Own = 5; O$$ a; }", "Own")] // not between <>
     [InlineData("class A { const int Own = 5; List<int> M(O$$) { } }", "Own")]
     public async Task DoesNotOffer(string code, string unexpected) => Assert.DoesNotContain(unexpected, await Complete(code));
 
-    private static async Task<IEnumerable<string>> Complete(string code)
+    private static async Task<IEnumerable<string>> Complete([StringSyntax(Language.CSharp)] string code)
     {
         // Without Watch: this process's compiler is extended already.
         code = "using System.Collections.Generic; " + Declarations + code;
