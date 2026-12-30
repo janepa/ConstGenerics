@@ -188,10 +188,11 @@ internal static partial class Patches
 
         if (IsLiteral(first))
         {
-            return IsOperator(second) || second == SyntaxKind.AsteriskToken;
+            return IsOperator(second) || second == SyntaxKind.AsteriskToken || (first == SyntaxKind.DefaultKeyword && second == SyntaxKind.OpenParenToken);
         }
 
-        if (first is SyntaxKind.MinusToken or SyntaxKind.PlusToken or SyntaxKind.TildeToken or SyntaxKind.ExclamationToken or SyntaxKind.SizeOfKeyword)
+        if (first is SyntaxKind.MinusToken or SyntaxKind.PlusToken or SyntaxKind.TildeToken or SyntaxKind.ExclamationToken or SyntaxKind.SizeOfKeyword
+            or SyntaxKind.CheckedKeyword or SyntaxKind.UncheckedKeyword or SyntaxKind.InterpolatedStringToken)
         {
             return true;
         }
@@ -202,7 +203,9 @@ internal static partial class Patches
             return IsLiteral(second)
                 || IsAtExpression(parser, at + 1)
                 || (second == SyntaxKind.IdentifierToken && IsOperatorInParentheses(Peek(parser, SkipName(parser, at + 1))))
-                || (SyntaxFacts.IsPredefinedType(second) && Peek(parser, at + 2) == SyntaxKind.CloseParenToken && !IsEnd(Peek(parser, at + 3)));
+                || (SyntaxFacts.IsPredefinedType(second) && Peek(parser, at + 2) == SyntaxKind.CloseParenToken
+                    ? !IsEnd(Peek(parser, at + 3))
+                    : !IsTuple(parser, at));
         }
 
         if (SyntaxFacts.IsPredefinedType(first))
@@ -222,26 +225,78 @@ internal static partial class Patches
 
         int next = SkipName(parser, at);
 
-        // Max * 2 is an expression, and Point* a type
+        // Max * 2 is an expression, and Point*, Point** and Point*[] are types
         return IsOperator(Peek(parser, next))
-            || (Peek(parser, next) == SyntaxKind.AsteriskToken && Peek(parser, next + 1) is SyntaxKind.NumericLiteralToken or SyntaxKind.IdentifierToken or SyntaxKind.OpenParenToken);
+            || (Peek(parser, next) == SyntaxKind.AsteriskToken && !IsEnd(Peek(parser, next + 1)) && Peek(parser, next + 1)
+                is not (SyntaxKind.AsteriskToken or SyntaxKind.OpenBracketToken or SyntaxKind.CloseParenToken or SyntaxKind.QuestionToken or SyntaxKind.EndOfFileToken));
 
         static bool IsOperator(SyntaxKind kind) =>
             kind is SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.SlashToken or SyntaxKind.PercentToken or SyntaxKind.LessThanLessThanToken
                 or SyntaxKind.BarToken or SyntaxKind.AmpersandToken or SyntaxKind.CaretToken;
     }
 
-    /// <summary>The place after a name such as <c>Limits.Max</c>.</summary>
+    /// <summary>The place after a name such as <c>Limits.Max</c>, <c>global::Limits.Max</c> or <c>Buffer&lt;byte, 5&gt;.Max</c>.</summary>
     private static int SkipName(LanguageParser parser, int at)
     {
         at++;
-        while (Peek(parser, at) == SyntaxKind.DotToken && Peek(parser, at + 1) == SyntaxKind.IdentifierToken)
+        while (true)
         {
-            at += 2;
+            int dot = Peek(parser, at) == SyntaxKind.LessThanToken ? SkipArguments(parser, at) : at;
+            if (Peek(parser, dot) is not (SyntaxKind.DotToken or SyntaxKind.ColonColonToken) || Peek(parser, dot + 1) != SyntaxKind.IdentifierToken)
+            {
+                return at;
+            }
+
+            at = dot + 2;
+        }
+    }
+
+    /// <summary>The place after the type arguments that start here, or the same place if they have no end.</summary>
+    private static int SkipArguments(LanguageParser parser, int start)
+    {
+        int depth = 0;
+        for (int at = start; !IsEndOfCode(Peek(parser, at)); at++)
+        {
+            depth += Peek(parser, at) switch { SyntaxKind.LessThanToken => 1, SyntaxKind.GreaterThanToken => -1, _ => 0 };
+            if (depth == 0)
+            {
+                return at + 1;
+            }
         }
 
-        return at;
+        return start;
     }
+
+    /// <summary>
+    /// Whether what is in the parentheses here may be a tuple type. That has a comma: <c>(int, string)</c>. But <c>(Fast ? 1 : 2)</c>
+    /// hasn't. If the code ends before the parentheses do, it may be anything.
+    /// </summary>
+    private static bool IsTuple(LanguageParser parser, int start)
+    {
+        int depth = 0;
+        for (int at = start; !IsEndOfCode(Peek(parser, at)); at++)
+        {
+            switch (Peek(parser, at))
+            {
+                case SyntaxKind.OpenParenToken or SyntaxKind.OpenBracketToken:
+                    depth++;
+                    break;
+                case SyntaxKind.CloseParenToken or SyntaxKind.CloseBracketToken:
+                    if (--depth == 0)
+                    {
+                        return at == start + 1; // ()
+                    }
+
+                    break;
+                case SyntaxKind.CommaToken when depth == 1:
+                    return true;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsEndOfCode(SyntaxKind kind) => kind is SyntaxKind.EndOfFileToken or SyntaxKind.SemicolonToken or SyntaxKind.OpenBraceToken or SyntaxKind.CloseBraceToken;
 
     /// <summary>What can follow a name in parentheses, if that is not the start of a tuple type.</summary>
     private static bool IsOperatorInParentheses(SyntaxKind kind) =>

@@ -57,13 +57,13 @@ public sealed class WrongConstants : ElementProblemAnalyzer<ITypeArgumentList>
             return expression.Type().IsUnknown ? null : "A constant value is expected"; // it has an error of its own if its type isn't known
         }
 
-        if (EnginePatches.FindParameter(list, index) is not { } parameter)
+        if (EnginePatches.FindParameter(list, index, constant) is not var (parameter, substitution))
         {
             return null;
         }
 
         string name = parameter.ShortName;
-        IType? target = EnginePatches.FindTarget(list, parameter);
+        IType? target = EnginePatches.FindTarget(list, parameter, substitution);
         if (constant is not null)
         {
             Constants.TryDecode(constant, out object value, out _);

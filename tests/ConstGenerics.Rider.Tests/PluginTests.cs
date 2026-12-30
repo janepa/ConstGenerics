@@ -17,7 +17,7 @@ public sealed class PluginTests(Rider rider)
     /// <summary>
     /// Rider only logs an exception in one of its inspections or in the plugin, so nobody would notice it. Not counted is
     /// <c>RoslynCompletionProvider</c>: with any package that has completion providers for Roslyn, Rider also asks those,
-    /// sometimes before they have the text that was just typed.
+    /// sometimes before they have the text that was just typed. Nor <c>DictionaryFileUpdater</c>: Rider's own usage statistics.
     /// </summary>
     [Fact]
     public async Task RiderLogsNoErrors()
@@ -28,7 +28,7 @@ public sealed class PluginTests(Rider rider)
             using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
             while (await reader.ReadLineAsync(TestContext.Current.CancellationToken) is { } line)
             {
-                if (line.Contains(" |E| ") && !line.Contains(" |E| RoslynCompletionProvider ") && !line.Contains("Non-physical declaration is collected!"))
+                if (line.Contains(" |E| ") && !line.Contains(" |E| RoslynCompletionProvider ") && !line.Contains(" |E| DictionaryFileUpdater ") && !line.Contains("Non-physical declaration is collected!"))
                 {
                     errors.Add(line);
                 }

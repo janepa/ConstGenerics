@@ -26,7 +26,7 @@ internal sealed class InlinedCopies(Harmony harmony)
     [
         typeof(Binder), typeof(OverloadResolution), typeof(MethodTypeInferrer), typeof(ConstraintsHelper), typeof(SourceNamedTypeSymbol),
         typeof(SourceMemberContainerTypeSymbol), typeof(LanguageParser), typeof(CSharpSyntaxTree), typeof(CSharpSemanticModel),
-        typeof(SymbolDisplayVisitor),
+        typeof(SymbolDisplayVisitor), typeof(TypeMap),
     ];
 
     private readonly HashSet<MethodBase> _done = [];
@@ -68,7 +68,7 @@ internal sealed class InlinedCopies(Harmony harmony)
     private static Dictionary<int, List<MethodBase>> FindCallers()
     {
         var callers = new Dictionary<int, List<MethodBase>>();
-        foreach (MethodInfo method in Places.SelectMany(WithNested).Where(t => !t.ContainsGenericParameters).SelectMany(t => t.GetMethods(Patches.All)))
+        foreach (MethodBase method in Places.SelectMany(WithNested).Where(t => !t.ContainsGenericParameters).SelectMany(t => t.GetMethods(Patches.All).Concat<MethodBase>(t.GetConstructors(Patches.All).Where(c => !c.IsStatic))))
         {
             if (method.IsAbstract || method.ContainsGenericParameters || method.GetMethodBody()?.GetILAsByteArray() is not { } code)
             {

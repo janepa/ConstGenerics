@@ -28,6 +28,9 @@ internal static class Constants
     /// <summary><c>IConst&lt;T&gt;</c></summary>
     public static NamedTypeSymbol MakeInterface(AssemblySymbol library, TypeSymbol type) => Make(library, "IConst", type);
 
+    /// <summary><c>Reader&lt;T, TConst&gt;</c></summary>
+    public static NamedTypeSymbol MakeReader(AssemblySymbol library, TypeSymbol type, TypeSymbol constant) => Make(library, "Reader", type, constant);
+
     /// <summary>The type <c>T</c> of <c>IConst&lt;T&gt;</c>.</summary>
     public static bool IsInterface(object? symbol, out TypeSymbol type)
     {
@@ -165,7 +168,7 @@ internal static class Constants
             return Encode(library, value, enumType);
         }
 
-        if (target.SpecialType == SpecialType.System_Object)
+        if (target.SpecialType == SpecialType.System_Object || target.TypeKind == TypeKind.Dynamic)
         {
             return Make(library, "Boxed", natural, Encode(library, value, enumType));
         }

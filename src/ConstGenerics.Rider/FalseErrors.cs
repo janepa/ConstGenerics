@@ -54,6 +54,12 @@ internal static partial class EnginePatches
     /// <summary>Whether a type may only be used in unsafe code. The same.</summary>
     private static bool UnsafePrefix(IUserTypeUsage userTypeUsage) => FindExpression(userTypeUsage) is null;
 
+    /// <summary>
+    /// In a file with <c>using Bytes = Buffer&lt;byte, 256&gt;;</c>, Rider looks up the names in each type to suggest the alias. A constant
+    /// has none, and the patched method fails.
+    /// </summary>
+    private static bool AliasPrefix(IReferenceName? referenceName) => referenceName is not null;
+
     private static bool IsAboutConstant(ITypeUsage? argument, ITypeParameter parameter) =>
         argument is not null && (FindType(parameter) is not null || FindConstant(argument) is not null);
 }

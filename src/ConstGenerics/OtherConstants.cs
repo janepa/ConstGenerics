@@ -82,6 +82,15 @@ public readonly struct Some<T, TConst> : IConst<T?>
     }
 }
 
+/// <summary>Reads a constant in an expression tree, where C# allows no static abstract members, such as <see cref="IConst{T}.Value"/>.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public static class Reader<T, TConst>
+    where TConst : struct, IConst<T>
+{
+    /// <summary>The constant.</summary>
+    public static T Value => TConst.Value;
+}
+
 /// <summary>What the compiler reads <c>null</c> as, until it knows the type of the parameter.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public readonly struct NullLiteral;

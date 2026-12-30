@@ -9,6 +9,7 @@ using JetBrains.ReSharper.Psi.ExtensionsAPI.Caches2;
 using JetBrains.ReSharper.Psi.Resolve;
 using JetBrains.ReSharper.Psi.Resolve.Managed;
 using JetBrains.ReSharper.Psi.Tree;
+using JetBrains.ReSharper.Psi.Util;
 
 namespace ConstGenerics.Rider;
 
@@ -28,7 +29,7 @@ internal static partial class EnginePatches
     {
         if (FindTypeUsage(parameter) is { } usage)
         {
-            return CSharpTypeFactory.CreateType(usage);
+            return TypeOf(usage);
         }
 
         if (parameter.GetDeclarations().Count == 0)
@@ -45,11 +46,28 @@ internal static partial class EnginePatches
         return null;
     }
 
+    /// <summary>
+    /// The type that the declaration of a constant names. In <c>class Pixel&lt;Color Color&gt;</c>, the parameter itself comes first,
+    /// as for any other name. But a constant isn't a type, so the one outside of the declaration is meant.
+    /// </summary>
+    private static IType TypeOf(ITypeUsage usage)
+    {
+        IType type = CSharpTypeFactory.CreateType(usage);
+        ITreeNode? before = null;
+        while (type.GetTypeElement() is ITypeParameter parameter && FindTypeUsage(parameter) is { } own && own != before && own.Parent?.Parent?.Parent?.Parent is { } outside)
+        {
+            before = own;
+            type = CSharpTypeFactory.CreateType(usage.GetText(), outside);
+        }
+
+        return type;
+    }
+
     // ---- The constraint: where N : struct, IConst<int>
 
     private static void AddConstraint(ITypeParameter parameter, ref IList<IType> types)
     {
-        if (FindTypeUsage(parameter) is { } usage && Constants.MakeInterface(parameter.Module, CSharpTypeFactory.CreateType(usage)) is { } constraint)
+        if (FindTypeUsage(parameter) is { } usage && Constants.MakeInterface(parameter.Module, TypeOf(usage)) is { } constraint)
         {
             types = [.. types, constraint];
         }
@@ -142,7 +160,7 @@ internal static partial class EnginePatches
 
     /// <summary>The type of <c>N</c> in an expression, or null if the name isn't a parameter <c>int N</c>.</summary>
     public static IType? FindValueType(IReferenceExpression expression) =>
-        FindVisible(expression) is { } usage && expression.Reference.Resolve().DeclaredElement is ITypeParameter ? CSharpTypeFactory.CreateType(usage) : null;
+        FindVisible(expression) is { } usage && expression.Reference.Resolve().DeclaredElement is ITypeParameter ? TypeOf(usage) : null;
 
     /// <summary>
     /// The <c>int</c> of a parameter <c>int N</c> with this name around an expression. This only looks at the code, because Rider
@@ -180,7 +198,7 @@ internal static partial class EnginePatches
         {
             if (FindVisible((IReferenceExpression)__instance) is { } usage && (__result?.ToIType()?.IsUnknown ?? true))
             {
-                __result = CSharpTypeFactory.CreateType(usage);
+                __result = TypeOf(usage);
             }
         }
         catch (Exception e) when (IsSwallowed(e))

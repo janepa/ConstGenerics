@@ -46,7 +46,7 @@ internal static partial class EnginePatches
                 return false;
             }
 
-            __result = FindTarget(list, list.TypeArgumentNodes.IndexOf(typeUsage)) is { } target && Constants.ConvertTo(typeUsage.GetPsiModule(), constant, target) is { } converted
+            __result = FindTarget(list, list.TypeArgumentNodes.IndexOf(typeUsage), constant) is { } target && Constants.ConvertTo(typeUsage.GetPsiModule(), constant, target) is { } converted
                 ? converted
                 : constant;
             return false;
@@ -75,12 +75,21 @@ internal static partial class EnginePatches
         }
         else
         {
-            value = usage is IUserTypeUsage { ScalarTypeName: { } name } ? ValueOf(name.Reference.Resolve().DeclaredElement) : null;
+            value = usage is IUserTypeUsage { ScalarTypeName: { } name } ? ValueOf(FindInBaseList(name) ?? name.Reference.Resolve().DeclaredElement) : null;
         }
 
         return value is null || value.IsErrorOrNonCompileTimeConstantValue() ? null
             : Constants.Encode(usage.GetPsiModule(), value.Value ?? Constants.Null, value.Type);
     }
+
+    /// <summary>
+    /// The constant in <c>class A : Buffer&lt;int, A.K&gt;</c>. Rider would look for <c>K</c> in the base types of <c>A</c> too, which
+    /// it's just finding out, and then <c>A</c> would have none.
+    /// </summary>
+    private static IField? FindInBaseList(IReferenceName name) =>
+        name.Qualifier is { } qualifier && name.GetContainingNode<IExtendsList>() is not null && qualifier.Reference.Resolve().DeclaredElement is ITypeElement type
+            ? type.GetMembers().OfType<IField>().FirstOrDefault(field => field.ShortName == name.ShortName && IsConstant(field))
+            : null;
 
     private static bool IsConstant(IDeclaredElement? element) => element is IField { IsConstant: true } or IField { IsEnumMember: true } or ILocalVariable { IsConstant: true };
 
@@ -98,7 +107,17 @@ internal static partial class EnginePatches
     {
         try
         {
-            if (__result.DeclaredElement is null && FindAsExpression(((IReference)__instance).GetTreeNode()) is { } expression)
+            if (__result.DeclaredElement is not null)
+            {
+                return;
+            }
+
+            ITreeNode node = ((IReference)__instance).GetTreeNode();
+            if (node is IReferenceName { Parent: IUserTypeUsage { Parent: ITypeArgumentList } } name && Package.IsUsedBy(name.GetPsiModule()) && FindInBaseList(name) is { } constant)
+            {
+                __result = new ResolveResultWithInfo(new SimpleResolveResult(constant), ResolveErrorType.OK);
+            }
+            else if (FindAsExpression(node) is { } expression)
             {
                 ResolveResultWithInfo found = expression.Reference.Resolve();
                 if (IsConstant(found.DeclaredElement))
@@ -117,7 +136,7 @@ internal static partial class EnginePatches
     {
         if (node is not IReferenceName { TypeArgumentList: null, Parent: IUserTypeUsage { Parent: ITypeArgumentList } } name
             || !Package.IsUsedBy(name.GetPsiModule())
-            || CSharpElementFactory.GetInstance(name, applyCodeFormatter: false).CreateExpressionAsIs(name.GetText()) is not IReferenceExpression expression)
+            || ParseExpression(name) is not IReferenceExpression expression)
         {
             return null;
         }
@@ -132,13 +151,28 @@ internal static partial class EnginePatches
         return expression;
     }
 
+    /// <summary>The same code as an expression. It isn't in the file, so the parser wouldn't know that it can have constants: <c>Buffer&lt;byte, 5&gt;.Max</c>.</summary>
+    private static ICSharpExpression ParseExpression(ITreeNode name)
+    {
+        bool before = _isParsingAgain;
+        _isParsingAgain = true;
+        try
+        {
+            return CSharpElementFactory.GetInstance(name, applyCodeFormatter: false).CreateExpressionAsIs(name.GetText());
+        }
+        finally
+        {
+            _isParsingAgain = before;
+        }
+    }
+
     /// <summary>Completion after <c>Buffer&lt;byte, </c> and <c>Buffer&lt;byte, Limits.</c> also lists constants, except where only a type fits.</summary>
     private static void CompletionPostfix(IReference __instance, ref ISymbolTable __result)
     {
         try
         {
             if (__instance.GetTreeNode() is { Parent: ITypeUsage { Parent: ITypeArgumentList list } usage } name
-                && (FindParameter(list, list.TypeArgumentNodes.IndexOf(usage)) is not { } parameter || FindType(parameter) is not null)
+                && (FindParameter(list, list.TypeArgumentNodes.IndexOf(usage), null) is not { } parameter || FindType(parameter.Parameter) is not null)
                 && FindAsExpression(name) is { Reference: ICompletableReference reference })
             {
                 __result = __result.Merge(reference.GetCompletionSymbolTable().Filter(new ConstantFilter()));
@@ -195,22 +229,25 @@ internal static partial class EnginePatches
     }
 
     /// <summary>The type <c>int</c> of the parameter <c>int N</c> that an argument is for, or null if that is an ordinary one, or not known.</summary>
-    public static IType? FindTarget(ITypeArgumentList list, int index) => FindParameter(list, index) is { } parameter ? FindTarget(list, parameter) : null;
+    public static IType? FindTarget(ITypeArgumentList list, int index, IType constant) =>
+        FindParameter(list, index, constant) is { } found ? FindTarget(list, found.Parameter, found.Substitution) : null;
 
-    public static IType? FindTarget(ITypeArgumentList list, ITypeParameter parameter)
+    /// <param name="substitution">For a member of <c>Container&lt;int&gt;</c>, what its <c>T</c> is.</param>
+    public static IType? FindTarget(ITypeArgumentList list, ITypeParameter parameter, ISubstitution substitution)
     {
         // class Container<T, T Value>: the type is another argument
         IType? type = FindType(parameter);
-        return type?.GetTypeElement() is ITypeParameter other && Equals(other.Owner, parameter.Owner) && other.Index < list.TypeArgumentNodes.Count
+        return type?.GetTypeElement() is ITypeParameter other && FindTypeUsage(other) is null && Equals(other.Owner, parameter.Owner) && other.Index < list.TypeArgumentNodes.Count
             ? CSharpTypeFactory.CreateType(list.TypeArgumentNodes[other.Index])
-            : type;
+            : type is null ? null : substitution.Apply(type);
     }
 
     /// <summary>
     /// The parameter that an argument is for. It only looks at names and the number of arguments: Rider asks for the arguments
     /// while it finds out which type or method the name means.
     /// </summary>
-    public static ITypeParameter? FindParameter(ITypeArgumentList list, int index)
+    /// <param name="constant">The argument, if it is one. Of several methods with the same name, it is for one that it fits.</param>
+    public static (ITypeParameter Parameter, ISubstitution Substitution)? FindParameter(ITypeArgumentList list, int index, IType? constant)
     {
         int count = list.TypeArgumentNodes.Count;
         (string? name, ISymbolTable? symbols) = list.Parent switch
@@ -224,18 +261,26 @@ internal static partial class EnginePatches
             return null;
         }
 
-        IEnumerable<ITypeParameter> parameters = symbols.GetSymbolInfos(name).Select(symbol => symbol.GetDeclaredElement()).OfType<ITypeParametersOwner>()
-            .Where(owner => owner.TypeParameters.Count == count).Select(owner => owner.TypeParameters[index]);
-        ITypeParameter? first = null;
-        foreach (ITypeParameter parameter in parameters)
+        (ITypeParameter, ISubstitution)? first = null, firstConstant = null;
+        foreach (ISymbolInfo symbol in symbols.GetSymbolInfos(name))
         {
-            first ??= parameter;
-            if (FindType(parameter) is not null)
+            if (symbol.GetDeclaredElement() is not ITypeParametersOwner { TypeParameters: { } parameters } || parameters.Count != count)
             {
-                return parameter; // of several methods with the same name, one that takes a constant
+                continue;
+            }
+
+            (ITypeParameter Parameter, ISubstitution Substitution) found = (parameters[index], symbol.GetSubstitution());
+            first ??= found;
+            if (FindTarget(list, found.Parameter, found.Substitution) is { } target)
+            {
+                firstConstant ??= found;
+                if (constant is null || Constants.ConvertTo(list.GetPsiModule(), constant, target) is not null)
+                {
+                    return found;
+                }
             }
         }
 
-        return first;
+        return firstConstant ?? first;
     }
 }

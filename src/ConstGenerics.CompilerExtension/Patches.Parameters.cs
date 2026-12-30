@@ -37,8 +37,35 @@ internal static partial class Patches
     }
 
     /// <summary>The type <c>int</c> of <c>int N</c>. It may be another type parameter: <c>class Container&lt;T, T Value&gt;</c>.</summary>
-    private static TypeSymbol BindParameterType(Binder binder, TypeParameterSyntax syntax) =>
-        binder.BindType(SyntaxFactory.ParseTypeName(syntax.VarianceKeyword.Text), BindingDiagnosticBag.Discarded, basesBeingResolved: null, suppressUseSiteDiagnostics: false).Type;
+    private static TypeSymbol BindParameterType(Binder binder, TypeParameterSyntax syntax, BindingDiagnosticBag? diagnostics = null)
+    {
+        TypeSyntax name = SyntaxFactory.ParseTypeName(syntax.VarianceKeyword.Text);
+        while (true)
+        {
+            TypeSymbol type = binder.BindType(name, BindingDiagnosticBag.Discarded, basesBeingResolved: null, suppressUseSiteDiagnostics: false).Type;
+            if (type is TypeParameterSymbol parameter && FindDeclaration(parameter) is not null && binder.Next is { } next)
+            {
+                binder = next; // class Pixel<Color Color>: a constant isn't a type, so it can't be this one
+                continue;
+            }
+
+            return diagnostics is null ? type : binder.BindType(name, diagnostics, basesBeingResolved: null, suppressUseSiteDiagnostics: false).Type;
+        }
+    }
+
+    /// <summary>For <c>T Value</c>, the place of the type parameter <c>T</c> in the same list, or -1.</summary>
+    private static int FindSibling(ImmutableArray<TypeParameterSymbol> parameters, TypeParameterSyntax declaration)
+    {
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            if (parameters[i].Name == declaration.VarianceKeyword.ValueText && FindDeclaration(parameters[i]) is null)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
 
     private static TypeWithAnnotations MakeConstraint(AssemblySymbol library, Binder binder, TypeParameterSyntax syntax) =>
         TypeWithAnnotations.Create(Constants.MakeInterface(library, BindParameterType(binder, syntax)));
@@ -105,6 +132,42 @@ internal static partial class Patches
         __result = kinds.ToImmutableArray();
     }
 
+    /// <summary>Reports a type that doesn't exist, and one that isn't that of the method which this one overrides or implements.</summary>
+    private static void CheckParameter(SourceTypeParameterSymbol __instance, BindingDiagnosticBag diagnostics)
+    {
+        try
+        {
+            if (diagnostics.DiagnosticBag is not { } bag || FindDeclaration(__instance) is not { } declaration)
+            {
+                return;
+            }
+
+            ImmutableArray<TypeParameterSymbol> parameters = __instance.ContainingSymbol is MethodSymbol method ? method.TypeParameters : ((NamedTypeSymbol)__instance.ContainingSymbol).TypeParameters;
+            int sibling = FindSibling(parameters, declaration);
+            var found = BindingDiagnosticBag.GetInstance(withDiagnostics: true, withDependencies: false);
+            TypeSymbol type = sibling >= 0 ? parameters[sibling] : BindParameterType(__instance.ContainingSymbol is LocalFunctionSymbol function ? function.ScopeBinder : __instance.DeclaringCompilation.GetBinder(declaration), declaration, found);
+            Location location = declaration.VarianceKeyword.GetLocation();
+            foreach (Diagnostic diagnostic in found.DiagnosticBag!.AsEnumerable())
+            {
+                bag.Add(diagnostic.WithLocation(location));
+            }
+
+            found.Free();
+            if (__instance.ContainingSymbol is MethodSymbol { IsOverride: true } or MethodSymbol { ExplicitInterfaceImplementations.IsEmpty: false }
+                && Constants.FindLibrary(__instance.DeclaringCompilation) is not null)
+            {
+                TypeSymbol? original = FindConstraint(__instance);
+                if (original is null || !type.IsErrorType() && !TypeSymbol.Equals(type, original, TypeCompareKind.AllIgnoreOptions))
+                {
+                    bag.Add(Diagnostic.Create(Diagnostics.WrongConstant, location, $"'{__instance.Name}' is {(original is null ? "a type" : $"a constant of type '{Show(original)}'")} in the method that this one overrides or implements"));
+                }
+            }
+        }
+        catch (Exception e) when (CompilerExtension.IsSwallowed(e))
+        {
+        }
+    }
+
     // ---- The value: N in an expression is N.Value
 
     private static void ReadParameter(Binder __instance, SimpleNameSyntax node, BindingDiagnosticBag diagnostics, ref BoundExpression __result)
@@ -128,5 +191,37 @@ internal static partial class Patches
         {
             __result = __instance.BadExpression(node);
         }
+    }
+
+    // ---- In an expression tree: q.Where(x => x.Status == N)
+
+    /// <summary>Whether this is the <c>N.Value</c> that <see cref="ReadParameter"/> has made of an <c>N</c>.</summary>
+    private static bool IsParameterValue(BoundPropertyAccess node) =>
+        node is { ReceiverOpt: BoundTypeExpression { Type: TypeParameterSymbol }, PropertySymbol.ContainingType: { } type } && Constants.IsInterface(type, out _);
+
+    /// <summary>C# doesn't allow static abstract members there. But <see cref="ReadInExpressionTree"/> will use another one.</summary>
+    private static bool CheckPropertyAccess(DiagnosticsPass __instance, BoundPropertyAccess node, ref BoundNode? __result)
+    {
+        if (!__instance._inExpressionLambda || !IsParameterValue(node))
+        {
+            return true;
+        }
+
+        __result = null;
+        return false;
+    }
+
+    /// <summary>Reads <c>N</c> as <c>Reader&lt;int, N&gt;.Value</c>, an ordinary static property.</summary>
+    private static void ReadInExpressionTree(ref BoundPropertyAccess node)
+    {
+        if (!IsParameterValue(node))
+        {
+            return;
+        }
+
+        NamedTypeSymbol reader = Constants.MakeReader(node.PropertySymbol.ContainingAssembly, node.Type, node.ReceiverOpt!.Type!);
+        node = node.Update(
+            receiverOpt: null, node.InitialBindingReceiverIsSubjectToCloning, (PropertySymbol)reader.GetMembers("Value").Single(),
+            node.AutoPropertyAccessorKind, node.ResultKind, node.Type);
     }
 }

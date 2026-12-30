@@ -89,7 +89,7 @@ internal sealed record CompletionCase(string Name, string Code, string Typed, st
     /// <summary>Types it all as soon as Rider has the solution. No command can wait until Rider knows the package, only for a time.</summary>
     public static IEnumerable<string> Script =>
     [
-        "%delay 6000",
+        "%delay 15000",
         .. All.SelectMany(test => new[]
         {
             $"%openFile {SampleSolution.Edited}/{test.Name}.cs",

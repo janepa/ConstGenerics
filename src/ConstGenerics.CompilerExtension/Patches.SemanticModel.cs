@@ -74,6 +74,6 @@ internal static partial class Patches
             expression = (ExpressionSyntax)expression.Parent;
         }
 
-        return SyntaxFactory.ParseExpression(expression.ToString());
+        return ParseAgain(expression);
     }
 }

@@ -42,7 +42,7 @@ internal static class Language
     private static readonly MetadataReference[] References =
     [
         .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(path) == "ConstGenerics.dll")
+            .Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(path) is "ConstGenerics.dll" or "Microsoft.CSharp.dll")
             .Select(path => MetadataReference.CreateFromFile(path)),
     ];
 
@@ -83,7 +83,10 @@ internal static class Language
     public static object? Run([StringSyntax(CSharp)] string statements, [StringSyntax(CSharp)] string declarations = "") =>
         Load(Compile($"{Prelude}{declarations}\npublic static class Program {{ public static object? Run() {{ {statements} }} }}")).GetType("Program")!.GetMethod("Run")!.Invoke(null, null);
 
-    private static Assembly Load(CSharpCompilation compilation)
+    /// <summary>What a whole program returns.</summary>
+    public static object? RunProgram(string code, CSharpParseOptions options) => Load(Compile(code, options)).GetType("Program")!.GetMethod("Run")!.Invoke(null, null);
+
+    public static Assembly Load(CSharpCompilation compilation)
     {
         using var output = new MemoryStream();
         Assert.Empty(compilation.Emit(output).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));

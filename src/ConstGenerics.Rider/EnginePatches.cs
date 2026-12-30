@@ -18,6 +18,7 @@ using JetBrains.ReSharper.Psi.CSharp;
 using JetBrains.ReSharper.Psi.CSharp.CodeStyle.Suggestions;
 using JetBrains.ReSharper.Psi.Tree;
 using JetBrains.ReSharper.Psi.CSharp.Impl;
+using JetBrains.ReSharper.Psi.CSharp.Impl.Cache2;
 using JetBrains.ReSharper.Psi.CSharp.Impl.DeclaredElement;
 using JetBrains.ReSharper.Psi.CSharp.Impl.Tree;
 using JetBrains.ReSharper.Psi.CSharp.Parsing;
@@ -140,6 +141,7 @@ internal static partial class EnginePatches
         // Inspections that expect a name in each type
         Add<IBuiltInTypeReferenceStyleSuggestion>(typeof(BuiltInTypeReferenceStyleInspector), "TrySuggest", [typeof(ITreeNode), typeof(IContextBoundSettingsStore), typeof(IEnumerable<ICodeStyleAdviser>)], nameof(StylePrefix));
         Add<bool>(typeof(PreUnsafeEvolutionUnsafeContextCheckingStageProcess), "VisitUserTypeUsage", [typeof(IUserTypeUsage), typeof(IHighlightingConsumer)], nameof(UnsafePrefix));
+        Add<object>(typeof(AliasDirectiveCache.InfoBuilder), "PutReferenceName", [typeof(IReferenceName)], nameof(AliasPrefix));
 
         // What Rider shows
         Add<bool>(typeof(CSharpTypePresenter), "BuildDeclaredTypePresentableName", [typeof(IDeclaredType), typeof(RichText), typeof(TypePresentationStyle)], nameof(PresentPrefix));

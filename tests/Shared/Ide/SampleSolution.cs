@@ -20,6 +20,12 @@ internal sealed class SampleSolution
     /// <summary>All kinds of declarations, constants and uses, without a mistake.</summary>
     public const string Everything = "Everything";
 
+    /// <summary>Const generics together with the other features of C#: the code of the unit tests that run them.</summary>
+    public const string Combinations = "Combinations";
+
+    /// <summary>A random program, the same each time. The unit tests run many of them.</summary>
+    public const string Random = "Random";
+
     /// <summary>Mistakes with const generics.</summary>
     public const string Invalid = "Invalid";
 
@@ -250,6 +256,13 @@ internal sealed class SampleSolution
             }
             """),
     };
+
+    static SampleSolution()
+    {
+        const string LatestSyntax = Reference + "</ItemGroup><PropertyGroup><LangVersion>preview</LangVersion><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup><ItemGroup>";
+        Projects.Add(Combinations, (LatestSyntax, "Combinations.cs", Shared.Combinations.AsOneFile()));
+        Projects.Add(Random, (LatestSyntax, "Random.cs", new RandomProgram(7).ConstGenerics));
+    }
 
     private readonly string[] _projects;
     private readonly string _folder;

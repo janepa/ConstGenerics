@@ -16,12 +16,19 @@ public sealed class ErrorTests
     [InlineData(/*lang=c#-test*/ "class A { Container<byte, 256> x; }", "CG0002 'Value' is a constant of type 'byte', so it can't be 256")]
     [InlineData(/*lang=c#-test*/ "class A { Buffer<int, \"s\"> x; }", "CG0002 'Size' is a constant of type 'int', so it can't be \"s\"")]
     [InlineData(/*lang=c#-test*/ "class A { void M() { Tools.Twice<\"s\">(); } }", "CG0002 'N' is a constant of type 'int', so it can't be \"s\"")]
+    [InlineData(/*lang=c#-test*/ "class A { Container<byte, 'x'> x; }", "CG0002 'Value' is a constant of type 'byte', so it can't be 'x'")]
+    [InlineData(/*lang=c#-test*/ "class A { static T Get<T, T V>(T x) => V; int M() => Get<int, \"s\">(1); }", "CG0002 'V' is a constant of type 'int', so it can't be \"s\"")]
     // A type instead of a constant, and the other way round
     [InlineData(/*lang=c#-test*/ "class A { Container<int, int> x; }", "CG0002 'Value' needs a constant of type 'int', but 'int' is a type")]
     [InlineData(/*lang=c#-test*/ "class A { List<5> x; }", "CG0002 'T' of 'List' is a type, so it can't be 5")]
     // The type of the constant isn't known
     [InlineData(/*lang=c#-test*/ "class A<T> { Container<T, 5> x; }", "CG0002 'Value' is a constant of type 'T', so it can't be 5")]
     [InlineData(/*lang=c#-test*/ "class A<T> { Container<T, default> x; }", "CG0002 'default' needs a known type, and 'T' isn't known here")]
+    [InlineData(/*lang=c#-test*/ "class A<Nonesuch N> { }", "CS0246 The type or namespace name 'Nonesuch' could not be found (are you missing a using directive or an assembly reference?)")]
+    [InlineData(/*lang=c#-test*/ "class A { void M<Nonesuch N>() { } }", "CS0246 The type or namespace name 'Nonesuch' could not be found (are you missing a using directive or an assembly reference?)")]
+    // Another constant than in the base class or the interface
+    [InlineData(/*lang=c#-test*/ "class A { public virtual int M<int N>() => N; } class B : A { public override int M<string N>() => 1; }", "CG0002 'N' is a constant of type 'int' in the method that this one overrides or implements")]
+    [InlineData(/*lang=c#-test*/ "class A { public virtual void M<T>() { } } class B : A { public override void M<int N>() { } }", "CG0002 'N' is a type in the method that this one overrides or implements")]
     // No constant
     [InlineData(/*lang=c#-test*/ "class A { Container<int, Limits.NotConst> x; }", "CS0426 The type name 'NotConst' does not exist in the type 'Limits'")]
     [InlineData(/*lang=c#-test*/ "class A { Container<int, Limits.Missing> x; }", "CS0426 The type name 'Missing' does not exist in the type 'Limits'")]
@@ -35,6 +42,14 @@ public sealed class ErrorTests
     [InlineData(/*lang=c#-test*/ "class A<int N, int N> { }", "CS0692 Duplicate type parameter 'N'")]
     [InlineData(/*lang=c#-test*/ "class A<in T> { }", "CS1960 Invalid variance modifier. Only interface and delegate type parameters can be specified as variant.")]
     public void Reports(string code, string expected) => Assert.Contains(expected, Language.Problems(Language.Compile(Language.Prelude + code)));
+
+    /// <summary>The compiler would crash if it went on without the error.</summary>
+    [Theory]
+    [InlineData("#pragma warning disable\n")]
+    [InlineData("#pragma warning disable CG0002\n")]
+    public void CannotBeHidden(string pragma) => Assert.Equal(
+        ["CG0002 'Size' is a constant of type 'int', so it can't be \"s\""],
+        Language.Problems(Language.Compile(pragma + Language.Prelude + "class A { object M() => new Buffer<int, \"s\">(); }")));
 
     // lang=c#-test
     [Theory]

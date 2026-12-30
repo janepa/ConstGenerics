@@ -180,7 +180,7 @@ public class Rider : IAsyncLifetime
         string file = Solution.SourceFiles.Single(f => Path.GetFileName(Path.GetDirectoryName(f)) == project);
         for (var total = Stopwatch.StartNew(); !_texts.Any(t => t.StartsWith(Path.GetFileName(file), StringComparison.Ordinal) && t.Contains(text, StringComparison.Ordinal)); await Task.Delay(500))
         {
-            Assert.True(total.Elapsed < TimeSpan.FromMinutes(1), $"Not shown:\n{text}\nShown:\n{string.Join("\n", _texts)}");
+            Assert.True(total.Elapsed < TimeSpan.FromMinutes(3), $"Not shown:\n{text}\nShown:\n{string.Join("\n", _texts)}");
             await Problems(file);
         }
     }
@@ -190,7 +190,7 @@ public class Rider : IAsyncLifetime
     {
         string folder = Path.Combine(_work, "completion");
         string last = CompletionCase.All[^1].PathIn(Solution);
-        for (var total = Stopwatch.StartNew(); total.Elapsed < TimeSpan.FromMinutes(2) && !await IsEdited(); await Task.Delay(200))
+        for (var total = Stopwatch.StartNew(); total.Elapsed < TimeSpan.FromMinutes(4) && !await IsEdited(); await Task.Delay(200))
         {
         }
 

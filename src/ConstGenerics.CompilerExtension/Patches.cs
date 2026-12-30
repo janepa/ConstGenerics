@@ -96,7 +96,10 @@ internal static partial class Patches
         new(typeof(Binder), nameof(Binder.GetDefaultTypeParameterConstraintClauses), postfix: nameof(AddConstraints)),
         new(typeof(ConstraintsHelper), nameof(ConstraintsHelper.MakeTypeParameterConstraintTypes), postfix: nameof(AddMethodConstraintTypes)),
         new(typeof(ConstraintsHelper), nameof(ConstraintsHelper.MakeTypeParameterConstraintKinds), postfix: nameof(AddMethodConstraintKinds)),
+        new(typeof(SourceTypeParameterSymbol), nameof(SourceTypeParameterSymbol.CheckConstraintTypeConstraints), postfix: nameof(CheckParameter)),
         new(typeof(Binder), nameof(Binder.BindIdentifier), postfix: nameof(ReadParameter)),
+        new(typeof(DiagnosticsPass), nameof(DiagnosticsPass.VisitPropertyAccess), prefix: nameof(CheckPropertyAccess)),
+        new(typeof(ExpressionLambdaRewriter), nameof(ExpressionLambdaRewriter.VisitPropertyAccess), prefix: nameof(ReadInExpressionTree)),
     ];
 
     private static IEnumerable<Patch> ArgumentPatches() =>
@@ -106,6 +109,7 @@ internal static partial class Patches
         new(typeof(Binder), nameof(Binder.BindArrayDimension), prefix: nameof(BindDimension)),
         new(typeof(Binder), nameof(Binder.ConstructNamedType), prefix: nameof(ConvertTypeArguments)),
         new(typeof(MethodSymbol), nameof(MethodSymbol.Construct), prefix: nameof(ConvertMethodArguments), overload: m => m.GetParameters()[0].ParameterType == typeof(ImmutableArray<TypeWithAnnotations>)),
+        new(typeof(TypeMap), nameof(TypeMap.ConstructMapping), prefix: nameof(ConvertMappedArguments)),
     ];
 
     private static IEnumerable<Patch> MessagePatches() =>

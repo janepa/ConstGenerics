@@ -379,7 +379,9 @@ public sealed class VisualStudio : IDisposable
     /// <summary>Builds as <b>Build Solution</b> does, but only one project. Returns the number of projects that failed.</summary>
     internal int Build(string project)
     {
-        string uniqueName = Ask(() => _dte.Solution.Projects.Cast<EnvDTE.Project>().Single(p => p.Name == project).UniqueName);
+        // Null is a project that Visual Studio is still loading.
+        string? uniqueName = null;
+        WaitUntil(() => (uniqueName = Ask(() => _dte.Solution.Projects.Cast<EnvDTE.Project?>().SingleOrDefault(p => p?.Name == project)?.UniqueName)) is not null, seconds: 60);
         Ask(() => _dte.Solution.SolutionBuild.BuildProject("Debug", uniqueName, WaitForBuildToFinish: true));
         return Ask(() => _dte.Solution.SolutionBuild.LastBuildInfo);
     }

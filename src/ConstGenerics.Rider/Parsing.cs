@@ -19,8 +19,12 @@ internal static partial class EnginePatches
     [ThreadStatic]
     private static bool _acceptConstants;
 
+    /// <summary>Whether <see cref="ParseExpression"/> is parsing a part of a file again.</summary>
+    [ThreadStatic]
+    private static bool _isParsingAgain;
+
     /// <summary>Whether the package is installed in the project that the code belongs to.</summary>
-    private static bool IsEnabled(CSharpParser parser) => parser.myPreprocessor.myDefinedSymbols.Contains(Names.Symbol);
+    private static bool IsEnabled(CSharpParser parser) => _isParsingAgain || parser.myPreprocessor.myDefinedSymbols.Contains(Names.Symbol);
 
     private static TokenNodeType? Peek(CSharpParser parser, int tokens) =>
         tokens == 0 ? parser.myLexer.TokenType : LexerUtil.LookaheadToken((ILexer<int>)parser.myLexer, tokens);
@@ -220,11 +224,8 @@ internal static partial class EnginePatches
                 return false;
             }
 
-            if (token == CSharpTokenType.LT || token == CSharpTokenType.LPARENTH || token == CSharpTokenType.LBRACKET)
-            {
-                depth++;
-            }
-            else if ((token == CSharpTokenType.GT || token == CSharpTokenType.RPARENTH || token == CSharpTokenType.RBRACKET) && --depth < 0)
+            depth += token == CSharpTokenType.LT ? 1 : token == CSharpTokenType.GT ? -1 : Nesting(token);
+            if (depth < 0)
             {
                 return false;
             }
@@ -253,10 +254,18 @@ internal static partial class EnginePatches
 
         for (int depth = 0; Peek(parser, 0) is { } token && (depth > 0 || !IsEnd(token)); parser.myLexer.Advance())
         {
-            depth += token == CSharpTokenType.LPARENTH ? 1 : token == CSharpTokenType.RPARENTH ? -1 : 0;
-            if (depth < 0 || token == CSharpTokenType.SEMICOLON)
+            depth += Nesting(token);
+            if (depth < 0 || token == CSharpTokenType.SEMICOLON || (depth == 0 && NeedsParentheses(token)))
             {
-                break;
+                break; // a < Max - 1 && b > (2)
+            }
+
+            if (depth == 0 && token == CSharpTokenType.LT && SkipArguments(parser, 0) is > 0 and var end)
+            {
+                for (int i = 1; i < end; i++)
+                {
+                    parser.myLexer.Advance(); // to the end of A<5>.Max
+                }
             }
 
             lastTokenType = token;
@@ -265,6 +274,12 @@ internal static partial class EnginePatches
         __result = CSharpParser.ScanTypeFlags.NonGenericTypeOrExpression;
         return false;
     }
+
+    /// <summary>1 for a token that starts something in which a comma or a &gt; isn't the end of an argument, and -1 for its end.</summary>
+    private static int Nesting(TokenNodeType token) =>
+        token == CSharpTokenType.LPARENTH || token == CSharpTokenType.LBRACKET || InterpolatedStarts.Contains(token) ? 1
+        : token == CSharpTokenType.RPARENTH || token == CSharpTokenType.RBRACKET || InterpolatedEnds.Contains(token) ? -1
+        : 0;
 
     private static bool IsEnd(TokenNodeType? token) => token == CSharpTokenType.COMMA || token == CSharpTokenType.GT;
 
@@ -278,6 +293,18 @@ internal static partial class EnginePatches
         CSharpTokenType.TRUE_KEYWORD, CSharpTokenType.FALSE_KEYWORD, CSharpTokenType.NULL_KEYWORD, CSharpTokenType.DEFAULT_KEYWORD,
     ];
 
+    /// <summary>The first part of <c>$"a{Name}b"</c>, up to the brace.</summary>
+    private static readonly HashSet<TokenNodeType> InterpolatedStarts =
+    [
+        CSharpTokenType.INTERPOLATED_STRING_REGULAR_START, CSharpTokenType.INTERPOLATED_STRING_VERBATIM_START,
+        CSharpTokenType.INTERPOLATED_STRING_RAW_SINGLE_LINE_START, CSharpTokenType.INTERPOLATED_STRING_RAW_MULTI_LINE_START,
+    ];
+
+    private static readonly HashSet<TokenNodeType> InterpolatedEnds =
+    [
+        CSharpTokenType.INTERPOLATED_STRING_REGULAR_END, CSharpTokenType.INTERPOLATED_STRING_VERBATIM_END, CSharpTokenType.INTERPOLATED_STRING_RAW_END,
+    ];
+
     /// <summary>
     /// Whether an expression follows that can't be a type, as the compiler extension decides it (<c>IsAtLiteral</c> and
     /// <c>IsAtExpression</c>). A name can be both: <see cref="NamePostfix"/> decides about names.
@@ -287,11 +314,13 @@ internal static partial class EnginePatches
         TokenNodeType? first = Peek(parser, at), second = Peek(parser, at + 1);
         if (IsLiteral(first))
         {
-            return IsEnd(second) || IsOperator(second) || second == CSharpTokenType.ASTERISK;
+            return IsEnd(second) || IsOperator(second) || second == CSharpTokenType.ASTERISK || (first == CSharpTokenType.DEFAULT_KEYWORD && second == CSharpTokenType.LPARENTH);
         }
 
         if (first == CSharpTokenType.MINUS || first == CSharpTokenType.PLUS || first == CSharpTokenType.TILDE || first == CSharpTokenType.EXCL
-            || first == CSharpTokenType.SIZEOF_KEYWORD)
+            || first == CSharpTokenType.SIZEOF_KEYWORD || first == CSharpTokenType.CHECKED_KEYWORD || first == CSharpTokenType.UNCHECKED_KEYWORD
+            || first == CSharpTokenType.INTERPOLATED_STRING_REGULAR || first == CSharpTokenType.INTERPOLATED_STRING_VERBATIM
+            || (first is not null && InterpolatedStarts.Contains(first)))
         {
             return true;
         }
@@ -302,7 +331,9 @@ internal static partial class EnginePatches
             return IsLiteral(second)
                 || IsAtConstant(parser, at + 1)
                 || (second == CSharpTokenType.IDENTIFIER && IsOperatorInParentheses(Peek(parser, SkipName(parser, at + 1))))
-                || (second is not null && CSharpTokenType.TYPE_KEYWORDS[second] && Peek(parser, at + 2) == CSharpTokenType.RPARENTH && !IsEnd(Peek(parser, at + 3)));
+                || (second is not null && CSharpTokenType.TYPE_KEYWORDS[second] && Peek(parser, at + 2) == CSharpTokenType.RPARENTH
+                    ? !IsEnd(Peek(parser, at + 3))
+                    : !IsTuple(parser, at));
         }
 
         if (first is not null && CSharpTokenType.TYPE_KEYWORDS[first])
@@ -315,34 +346,87 @@ internal static partial class EnginePatches
             return false;
         }
 
-        // Max * 2 is an expression, and Point* a type. nameof(Max) is the only method.
+        // Max * 2 is an expression, and Point*, Point** and Point*[] are types. nameof(Max) is the only method.
         int next = SkipName(parser, at);
         return second == CSharpTokenType.LPARENTH
             || IsOperator(Peek(parser, next))
-            || (Peek(parser, next) == CSharpTokenType.ASTERISK && Peek(parser, next + 1) is var factor
-                && (factor == CSharpTokenType.INTEGER_LITERAL || factor == CSharpTokenType.FLOAT_LITERAL || factor == CSharpTokenType.IDENTIFIER || factor == CSharpTokenType.LPARENTH));
+            || (Peek(parser, next) == CSharpTokenType.ASTERISK && Peek(parser, next + 1) is { } factor && !IsEnd(factor)
+                && factor != CSharpTokenType.ASTERISK && factor != CSharpTokenType.LBRACKET && factor != CSharpTokenType.RPARENTH && factor != CSharpTokenType.QUEST);
     }
 
     private static bool IsOperator(TokenNodeType? token) =>
         token == CSharpTokenType.PLUS || token == CSharpTokenType.MINUS || token == CSharpTokenType.DIV || token == CSharpTokenType.PERC || token == CSharpTokenType.LTLT
         || token == CSharpTokenType.OR || token == CSharpTokenType.AND || token == CSharpTokenType.XOR;
 
+    /// <summary>The operators that <see cref="ParseConstant"/> leaves alone.</summary>
+    private static bool NeedsParentheses(TokenNodeType token) =>
+        token == CSharpTokenType.ANDAND || token == CSharpTokenType.OROR || token == CSharpTokenType.EQEQ || token == CSharpTokenType.NE || token == CSharpTokenType.LE
+        || token == CSharpTokenType.GE || token == CSharpTokenType.QUEST || token == CSharpTokenType.EQ || token == CSharpTokenType.LAMBDA_ARROW
+        || token == CSharpTokenType.IS_KEYWORD || token == CSharpTokenType.AS_KEYWORD;
+
     /// <summary>What can follow a name in parentheses, if that is not the start of a tuple type.</summary>
     private static bool IsOperatorInParentheses(TokenNodeType? token) =>
         token == CSharpTokenType.RPARENTH || token == CSharpTokenType.GT || token == CSharpTokenType.GE || token == CSharpTokenType.LE
         || token == CSharpTokenType.EQEQ || token == CSharpTokenType.NE || token == CSharpTokenType.ANDAND || token == CSharpTokenType.OROR;
 
-    /// <summary>The place after a name such as <c>Limits.Max</c>.</summary>
+    /// <summary>The place after a name such as <c>Limits.Max</c>, <c>global::Limits.Max</c> or <c>Buffer&lt;byte, 5&gt;.Max</c>.</summary>
     private static int SkipName(CSharpParser parser, int at)
     {
         at++;
-        while (Peek(parser, at) == CSharpTokenType.DOT && Peek(parser, at + 1) == CSharpTokenType.IDENTIFIER)
+        while (true)
         {
-            at += 2;
+            int dot = Peek(parser, at) == CSharpTokenType.LT ? SkipArguments(parser, at) : at;
+            if ((Peek(parser, dot) != CSharpTokenType.DOT && Peek(parser, dot) != CSharpTokenType.DOUBLE_COLON) || Peek(parser, dot + 1) != CSharpTokenType.IDENTIFIER)
+            {
+                return at;
+            }
+
+            at = dot + 2;
+        }
+    }
+
+    /// <summary>The place after the type arguments that start here, or the same place if they have no end.</summary>
+    private static int SkipArguments(CSharpParser parser, int start)
+    {
+        int depth = 0;
+        for (int at = start; Peek(parser, at) is { } token && !IsEndOfCode(token); at++)
+        {
+            depth += token == CSharpTokenType.LT ? 1 : token == CSharpTokenType.GT ? -1 : 0;
+            if (depth == 0)
+            {
+                return at + 1;
+            }
         }
 
-        return at;
+        return start;
     }
+
+    /// <summary>
+    /// Whether what is in the parentheses here may be a tuple type. That has a comma: <c>(int, string)</c>. But <c>(Fast ? 1 : 2)</c>
+    /// hasn't. If the code ends before the parentheses do, it may be anything.
+    /// </summary>
+    private static bool IsTuple(CSharpParser parser, int start)
+    {
+        int depth = 0;
+        for (int at = start; Peek(parser, at) is { } token && !IsEndOfCode(token); at++)
+        {
+            int nesting = Nesting(token);
+            depth += nesting;
+            if (nesting < 0 && depth == 0)
+            {
+                return at == start + 1; // ()
+            }
+
+            if (token == CSharpTokenType.COMMA && depth == 1)
+            {
+                return true;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsEndOfCode(TokenNodeType token) => token == CSharpTokenType.SEMICOLON || token == CSharpTokenType.LBRACE || token == CSharpTokenType.RBRACE;
 
     /// <summary>
     /// Parses an expression up to the next <c>,</c> or <c>&gt;</c>. As in C++, an expression with <c>&gt;</c> in it needs parentheses.

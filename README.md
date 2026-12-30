@@ -185,6 +185,8 @@ Write the type of the constant before the name: `<int N>`. This works for classe
 
 In the type or method, `N` is a value of that type. You can use it in any expression, for example as the size of an array. It isn't a type.
 
+The type of the constant is a single name. For `int?` or `System.DayOfWeek`, use a parameter for the type too (`<T, T Value>`), or add a `using`.
+
 ```csharp
 public interface IVersioned<int V> { int Version => V; }
 public delegate double Scale<int Factor>(double value);
@@ -202,7 +204,7 @@ public static class Tools
 
 | Type of the parameter | Arguments |
 |---|---|
-| Integers | `400`, `-1`, `0xFF`, `4_000_000_000`, `'m'` |
+| Integers (not `nint` and `nuint`) | `400`, `-1`, `0xFF`, `4_000_000_000`, `'m'` |
 | `float`, `double`, `decimal` | `12.5f`, `3`, `-0.5`, `1.50m`, `float.NaN` |
 | `bool`, `char` | `true`, `'\n'` |
 | `string` | `"text"`, `@"C:\x"`, `"""raw"""`, `null` |
@@ -220,10 +222,12 @@ public class Packet
     private Setting<int, Header>? _header;
     private Setting<int, 2 * Header>? _twice;
     private Setting<int, Header * 2 + 1>? _more;
-    private Setting<int, (Header > 8 ? 1 : 0)>? _choice;    // < and > need parentheses
+    private Setting<int, (Header > 8 ? 1 : 0)>? _choice;    // comparisons and ? : need parentheses
     private Setting<string, "a" + "b">? _text;
 }
 ```
+
+Comparisons, `&&`, `||` and `? :` need parentheses, because their `<`, `>` and `?` could also belong to the types.
 
 What counts is the value: `Setting<int, 'm'>`, `Setting<int, 109>` and `Setting<int, 100 + 9>` are the same type. `Setting<object, 5>` and `Setting<object, 5L>` are different types, because an `int` isn't a `long`.
 
@@ -238,6 +242,7 @@ Without the package, other code sees the types that stand for the constants (see
 - `N` is a value, not a constant expression. So `case N:`, `const int Copy = N;` and `[Attribute(N)]` don't compile.
 - You can pass on a parameter as it is (`Matrix<Rows, Other>`), but you can't calculate with it: `Matrix<Rows + 1, Other>` gives error CS0150.
 - A type has one body for all constants. There's nothing like template specialization in C++. Use `if (N == 404)`, overloads or derived classes.
+- In an expression, don't write a space before the `<` of a constant: `Tools.Twice <5>()` is read as a comparison. Without spaces it's the other way round: the two comparisons in `F(a<9, b>(2))` are read as type arguments, as C# already does with `F(a<c, b>(2))`. Write `a < 9`.
 - Two types with the same name need a different number of parameters, as always in C#. So there can't be both `A<int N>` and `A<string S>`.
 
 ## Diagnostics

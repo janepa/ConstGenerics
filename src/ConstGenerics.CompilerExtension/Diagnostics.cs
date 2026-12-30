@@ -15,13 +15,18 @@ internal static class Diagnostics
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
+    /// <summary>
+    /// As with the compiler's own errors, <c>#pragma warning disable</c> and an .editorconfig can't hide this one. Without an
+    /// error, the compiler would go on with code that has no meaning, and crash.
+    /// </summary>
     public static readonly DiagnosticDescriptor WrongConstant = new(
         "CG0002",
         "The constant does not fit the parameter",
         "{0}",
         Category,
         DiagnosticSeverity.Error,
-        isEnabledByDefault: true);
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
 
     public static readonly DiagnosticDescriptor RiderPluginMissing = new(
         "CG0005",

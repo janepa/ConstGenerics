@@ -29,6 +29,15 @@ Build before you open the solution in Visual Studio. The sample uses the package
 
 Most tests extend the compiler in their own process and compile a few lines with it, so they take milliseconds. To add one, add a line of data to `ConstantTests`, `DeclarationTests` or `ErrorTests`.
 
+The tests in [Combinations](tests/ConstGenerics.Tests/Combinations) use const generics together with the other features of C#. Each is a small program. The tests of the editors also open the code of all of them, as one file, and none may show an error in it. So a test that you add there is also checked in Visual Studio, VS Code and Rider.
+
+`RandomProgramTests` writes random programs in two ways: with const generics, and as ordinary C# with a class for each set of constants. Both must do the same. It also breaks the programs at random places, as typing does. A test that fails says the number of the program, which is always the same one. After a change in the extension, try many more:
+
+```
+$env:CONST_GENERICS_PROGRAMS = 1500
+dotnet test --project tests/ConstGenerics.Tests
+```
+
 `PackageTests` packs the package, and runs real builds with it: it installs, comments out and removes the package, and compares the errors with those of ordinary C#. This takes about 20 seconds.
 
 `OrdinaryCodeTests` checks that the extension changes nothing in ordinary C#: with and without the package, code must be parsed as by the original compiler. It uses the code of this repository. After a change in the parser, let it use much more:
