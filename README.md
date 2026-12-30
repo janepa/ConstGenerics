@@ -95,6 +95,13 @@ The [samples](samples/ConstGenerics.Examples) have more.
 
 ## Before you use it
 
+Const generics can be helpful when:
+
+- Values have to match, and you want the compiler to check it. You can only multiply a `Matrix<2, 3>` by a matrix with 3 rows, and a mistake is an error in the editor instead of an exception.
+- The same class with another value should be another type. Then a method can accept only a `Response<string, 200>`, or have an overload for each status.
+- Code has to be fast, and depends on a fixed number such as the size of a buffer. .NET compiles the code for each number separately, so it doesn't have to read the number from a field, and it can leave out branches that never run.
+- You're porting code from C++, Rust or another language that has them.
+
 > [!WARNING]
 > C# has no official way to do this. The package patches the C# compiler in memory while it compiles your project (see [How it works](#how-it-works)). A new SDK or a new version of an editor can break that until the package is updated.
 
