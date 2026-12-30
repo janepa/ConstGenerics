@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Threading;
+using ConstGenerics.Tests.Shared;
 using EnvDTE80;
 using Microsoft.Win32;
 using Xunit;

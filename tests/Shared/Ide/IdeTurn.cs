@@ -1,9 +1,8 @@
 using System;
 using System.IO;
 using System.Threading;
-using ConstGenerics.Tests.Shared;
 
-namespace ConstGenerics.VisualStudio.Tests;
+namespace ConstGenerics.Tests.Shared;
 
 /// <summary>
 /// Limits how many IDEs run at once: the classes of tests run at the same time, and

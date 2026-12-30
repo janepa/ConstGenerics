@@ -15,22 +15,9 @@ internal static class Constants
     /// <summary>The value of the literal <c>null</c>, and of <c>default</c>. They only get a type once the parameter is known.</summary>
     public static readonly object Null = new Literal(), Default = new Literal();
 
-    /// <summary>The types in <c>Numbers.cs</c> of the runtime library.</summary>
-    private static readonly Dictionary<SpecialType, string> Numbers = new()
-    {
-        [SpecialType.System_Boolean] = "Bool",
-        [SpecialType.System_Char] = "Char",
-        [SpecialType.System_SByte] = "SByte",
-        [SpecialType.System_Byte] = "Byte",
-        [SpecialType.System_Int16] = "Short",
-        [SpecialType.System_UInt16] = "UShort",
-        [SpecialType.System_Int32] = "Int",
-        [SpecialType.System_UInt32] = "UInt",
-        [SpecialType.System_Int64] = "Long",
-        [SpecialType.System_UInt64] = "ULong",
-        [SpecialType.System_Single] = "Float",
-        [SpecialType.System_Double] = "Double",
-    };
+    /// <summary>The types that have constants, as .NET and as the compiler name them.</summary>
+    private static readonly Dictionary<SpecialType, TypeCode> Codes = Values.Structs.Keys.Concat([TypeCode.Decimal, TypeCode.String])
+        .ToDictionary(code => (SpecialType)Enum.Parse(typeof(SpecialType), "System_" + code));
 
     private sealed class Literal;
 
@@ -78,9 +65,7 @@ internal static class Constants
             return Make(library, "Dec", decimal.GetBits(number).Select(part => (TypeSymbol)Encode(library, part)).ToArray());
         }
 
-        return value is string text
-            ? Make(library, "Str", Digits(string.Concat(text.Select(c => ((int)c).ToString("X4")))))
-            : Make(library, Numbers[TypeOf(value)], Digits(ToBits(value).ToString("X")));
+        return Make(library, value is string ? "Str" : Values.Structs[Values.TypeOf(value)], Digits(Values.ToDigits(value)));
 
         NamedTypeSymbol Digits(string digits) => digits.Reverse().Aggregate(Find(library, "End"), (rest, digit) => Make(library, "Hex", Find(library, "D" + digit), rest));
     }
@@ -131,24 +116,12 @@ internal static class Constants
                 return true;
         }
 
-        if (arguments.Length != 1 || ReadDigits(arguments[0]) is not { } digits)
+        if (arguments.Length != 1 || ReadDigits(arguments[0]) is not { } digits || Values.FromDigits(named.Name, digits) is not { } found)
         {
             return false;
         }
 
-        if (named.Name == "Str")
-        {
-            value = string.Concat(Enumerable.Range(0, digits.Length / 4).Select(i => (char)Convert.ToInt32(digits.Substring(i * 4, 4), 16)));
-            return true;
-        }
-
-        SpecialType kind = Numbers.FirstOrDefault(pair => pair.Value == named.Name).Key;
-        if (kind == SpecialType.None || digits.Length is 0 or > 16)
-        {
-            return false;
-        }
-
-        value = FromBits(kind, Convert.ToUInt64(digits, 16));
+        value = found;
         return true;
     }
 
@@ -178,11 +151,11 @@ internal static class Constants
 
         // default of a number is 0: Container<int, default> and Container<int, 0> are the same type
         TypeSymbol? targetEnum = target.TypeKind == TypeKind.Enum ? target : null;
-        SpecialType number = (targetEnum?.GetEnumUnderlyingType() ?? target).SpecialType;
+        Codes.TryGetValue((targetEnum?.GetEnumUnderlyingType() ?? target).SpecialType, out TypeCode number);
         if (value == Default)
         {
-            return number == SpecialType.System_Decimal ? Encode(library, 0m)
-                : Numbers.ContainsKey(number) ? Encode(library, FromBits(number, 0), targetEnum)
+            return number == TypeCode.Decimal ? Encode(library, 0m)
+                : Values.Structs.ContainsKey(number) ? Encode(library, Values.Zero(number), targetEnum)
                 : Make(library, "Default", target);
         }
 
@@ -204,10 +177,10 @@ internal static class Constants
 
         if (targetEnum is not null)
         {
-            return value is 0 ? Encode(library, FromBits(number, 0), targetEnum) : null;
+            return value is 0 ? Encode(library, Values.Zero(number), targetEnum) : null;
         }
 
-        return ConvertNumber(value, number) is { } result ? Encode(library, result) : null;
+        return Values.Convert(value, number) is { } result ? Encode(library, result) : null;
     }
 
     /// <summary>How a constant looks in code.</summary>
@@ -263,109 +236,9 @@ internal static class Constants
         return rest is { Name: "End" } ? digits : null;
     }
 
-    private static SpecialType TypeOf(object value) => value switch
+    private static SpecialType TypeOf(object value)
     {
-        bool => SpecialType.System_Boolean,
-        char => SpecialType.System_Char,
-        sbyte => SpecialType.System_SByte,
-        byte => SpecialType.System_Byte,
-        short => SpecialType.System_Int16,
-        ushort => SpecialType.System_UInt16,
-        int => SpecialType.System_Int32,
-        uint => SpecialType.System_UInt32,
-        long => SpecialType.System_Int64,
-        ulong => SpecialType.System_UInt64,
-        float => SpecialType.System_Single,
-        double => SpecialType.System_Double,
-        decimal => SpecialType.System_Decimal,
-        string => SpecialType.System_String,
-        _ => throw new InvalidOperationException($"C# has no constants of type {value.GetType()}."),
-    };
-
-    private static ulong ToBits(object value) => unchecked(value switch
-    {
-        bool b => b ? 1u : 0u,
-        char c => c,
-        sbyte s => (byte)s,
-        byte b => b,
-        short s => (ushort)s,
-        ushort u => u,
-        int i => (uint)i,
-        uint u => u,
-        long l => (ulong)l,
-        ulong u => u,
-        float f => BitConverter.ToUInt32(BitConverter.GetBytes(f), 0),
-        double d => (ulong)BitConverter.DoubleToInt64Bits(d),
-        _ => throw new InvalidOperationException($"{value.GetType()} is not a number."),
-    });
-
-    private static object FromBits(SpecialType type, ulong bits) => unchecked(type switch
-    {
-        SpecialType.System_Boolean => bits != 0,
-        SpecialType.System_Char => (char)bits,
-        SpecialType.System_SByte => (sbyte)bits,
-        SpecialType.System_Byte => (byte)bits,
-        SpecialType.System_Int16 => (short)bits,
-        SpecialType.System_UInt16 => (ushort)bits,
-        SpecialType.System_Int32 => (int)bits,
-        SpecialType.System_UInt32 => (uint)bits,
-        SpecialType.System_Int64 => (long)bits,
-        SpecialType.System_UInt64 => (object)bits,
-        SpecialType.System_Single => BitConverter.ToSingle(BitConverter.GetBytes((uint)bits), 0),
-        SpecialType.System_Double => BitConverter.Int64BitsToDouble((long)bits),
-        _ => throw new InvalidOperationException($"{type} is not a number."),
-    });
-
-    /// <summary>C#'s implicit conversions between numbers. A constant <c>int</c> also converts to a smaller type if it fits.</summary>
-    private static object? ConvertNumber(object value, SpecialType target)
-    {
-        const SpecialType I8 = SpecialType.System_SByte, U8 = SpecialType.System_Byte, I16 = SpecialType.System_Int16, U16 = SpecialType.System_UInt16;
-        const SpecialType I32 = SpecialType.System_Int32, U32 = SpecialType.System_UInt32, I64 = SpecialType.System_Int64, U64 = SpecialType.System_UInt64;
-        const SpecialType F32 = SpecialType.System_Single, F64 = SpecialType.System_Double, Dec = SpecialType.System_Decimal;
-        bool converts = value switch
-        {
-            sbyte => target is I16 or I32 or I64 or F32 or F64 or Dec,
-            byte => target is I16 or U16 or I32 or U32 or I64 or U64 or F32 or F64 or Dec,
-            short => target is I32 or I64 or F32 or F64 or Dec,
-            ushort => target is I32 or U32 or I64 or U64 or F32 or F64 or Dec,
-            char => target is U16 or I32 or U32 or I64 or U64 or F32 or F64 or Dec,
-            int => target is I8 or U8 or I16 or U16 or U32 or U64 or I64 or F32 or F64 or Dec,
-            uint => target is I64 or U64 or F32 or F64 or Dec,
-            long => target is U64 or F32 or F64 or Dec,
-            ulong => target is F32 or F64 or Dec,
-            float => target is F64,
-            _ => false,
-        };
-        if (!converts)
-        {
-            return null;
-        }
-
-        if (value is char character)
-        {
-            value = (int)character;
-        }
-
-        try
-        {
-            return target switch
-            {
-                I8 => Convert.ToSByte(value),
-                U8 => Convert.ToByte(value),
-                I16 => Convert.ToInt16(value),
-                U16 => Convert.ToUInt16(value),
-                I32 => Convert.ToInt32(value),
-                U32 => Convert.ToUInt32(value),
-                I64 => Convert.ToInt64(value),
-                U64 => Convert.ToUInt64(value),
-                F32 => Convert.ToSingle(value),
-                F64 => Convert.ToDouble(value),
-                _ => (object)Convert.ToDecimal(value),
-            };
-        }
-        catch (OverflowException)
-        {
-            return null;
-        }
+        TypeCode code = Values.TypeOf(value);
+        return Codes.First(pair => pair.Value == code).Key;
     }
 }

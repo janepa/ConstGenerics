@@ -18,7 +18,7 @@
 
   <ItemGroup>
     <AdditionalFiles Include="AnalyzerReleases.Shipped.md;AnalyzerReleases.Unshipped.md" />
-    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <Compile Include="..\Shared\*.cs" Exclude="..\Shared\PluginVersion.cs" LinkBase="Shared" />
     <InternalsVisibleTo Include="ConstGenerics.Editor" />
     <InternalsVisibleTo Include="ConstGenerics.Tests" />
   </ItemGroup>

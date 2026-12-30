@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -13,6 +14,12 @@ internal static class Package
 
     private static readonly Lazy<string> Packed = new(() => Pack(""));
     private static readonly Lazy<string> PackedUpdate = new(() => Pack(".1"));
+
+    /// <summary>Also builds the Rider plugin into the package, which only works on a computer with Rider.</summary>
+    public static bool HasRiderPlugin { get; set; }
+
+    /// <summary>The plugin that is in the package.</summary>
+    public static string RiderPlugin => Path.Combine(Folder, "rider", $"ConstGenerics.Rider.{Version}.zip");
 
     /// <summary>A new version each time: NuGet doesn't look at a package again that it has unpacked before.</summary>
     public static string Version => Packed.Value;
@@ -44,13 +51,18 @@ internal static class Package
     }
 
     /// <summary>Runs dotnet, and returns its exit code and what it wrote.</summary>
-    public static (int ExitCode, string Output) Run(string arguments, string? folder = null)
+    public static (int ExitCode, string Output) Run(string arguments, string? folder = null, IReadOnlyDictionary<string, string>? variables = null)
     {
         var start = new ProcessStartInfo("dotnet", arguments) { RedirectStandardOutput = true, UseShellExecute = false, WorkingDirectory = folder ?? Repository.Folder };
 
         // Otherwise a build process that keeps running would also keep this output open.
         start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         start.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en";
+        foreach ((string name, string value) in variables ?? new Dictionary<string, string>())
+        {
+            start.Environment[name] = value;
+        }
+
         using Process process = Process.Start(start)!;
         string output = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
@@ -61,14 +73,22 @@ internal static class Package
     {
         DeleteOldFolders();
         string version = $"0.0.0-test.{DateTime.UtcNow:yyyyMMddHHmmss}{suffix}";
-        (int exitCode, string output) = Run($"pack src/ConstGenerics.Package -c Release -o \"{Path.Combine(Folder, "feed")}\" -p:Version={version} -p:PackageLayout=\"{Path.Combine(Folder, "layout")}/\" --artifacts-path \"{Path.Combine(Folder, "build")}\" -v q -nologo");
+        string plugin = "";
+        if (HasRiderPlugin)
+        {
+            string folder = Path.Combine(Folder, "rider");
+            (int failed, string errors) = Run($"build src/ConstGenerics.Rider -c Release --artifacts-path \"{Path.Combine(Folder, "build")}\" -t:BuildRiderPlugin -p:Version={version} \"-p:RiderPluginOutput={folder}/\" -v q -nologo");
+            plugin = failed == 0 ? $" \"-p:RiderPlugin={Path.Combine(folder, $"ConstGenerics.Rider.{version}.zip")}\"" : throw new InvalidOperationException(errors);
+        }
+
+        (int exitCode, string output) = Run($"pack src/ConstGenerics.Package -c Release -o \"{Path.Combine(Folder, "feed")}\" -p:Version={version} -p:PackageLayout=\"{Path.Combine(Folder, "layout")}/\"{plugin} --artifacts-path \"{Path.Combine(Folder, "build")}\" -v q -nologo");
         return exitCode == 0 ? version : throw new InvalidOperationException(output);
     }
 
     /// <summary>The folders of earlier runs. One that is in use stays.</summary>
     private static void DeleteOldFolders()
     {
-        string[] folders = [Path.Combine(Folder, "work"), Path.Combine(Folder, "unpacked", "constgenerics"), Path.Combine(Folder, "feed")];
+        string[] folders = [Path.Combine(Folder, "work"), Path.Combine(Folder, "unpacked", "constgenerics"), Path.Combine(Folder, "feed"), Path.Combine(Folder, "rider")];
         foreach (string folder in folders.Where(Directory.Exists))
         {
             foreach (FileSystemInfo old in new DirectoryInfo(folder).GetFileSystemInfos().Where(f => f.CreationTimeUtc < DateTime.UtcNow.AddHours(-1)))

@@ -155,6 +155,7 @@ What counts is the value: `Setting<int, 'm'>`, `Setting<int, 109>` and `Setting<
 | CG0002 | The constant doesn't fit the parameter: `'Status' is a constant of type 'int', so it can't be "text"` |
 | CG0003 | The project targets a framework older than .NET 8. |
 | CG0004 | The package can't start the C# compiler. |
+| CG0005 | Only in JetBrains Rider: [restart Rider](#jetbrains-rider), and accept the plugin. |
 
 ## Requirements
 
@@ -164,20 +165,45 @@ What counts is the value: `Setting<int, 'm'>`, `Setting<int, 109>` and `Setting<
 | Editor | Status |
 |---|---|
 | Visual Studio 2026 | ✅ Supported. Tested with 18.13 |
-| VS Code with the C# extension | ⚠️ Not tested yet |
-| JetBrains Rider | ❌ Not supported yet: the editor shows errors, because it has a C# compiler of its own |
+| VS Code with the C# extension or the C# Dev Kit | ✅ Supported. Tested with C# extension 11.17.17 |
+| JetBrains Rider 2026.3 | ✅ Supported, after you [restart Rider once](#jetbrains-rider). Tested with 2026.3.2 |
 
 > [!WARNING]
-> C# has no official way to do this. The package patches the C# compiler in memory while it compiles your project (see [How it works](#how-it-works)). A new SDK or a new Visual Studio can break that until the package is updated.
+> C# has no official way to do this. The package patches the C# compiler in memory while it compiles your project (see [How it works](#how-it-works)). A new SDK or a new version of an editor can break that until the package is updated. Each new Rider release needs a new version of the package.
 
-## Visual Studio
+## Editors
 
-You only need the package. The editor accepts the same code as the build: errors, colours, completion, Go to Definition, Rename and the debugger work with const generics. Between the `<>`, completion also offers constants.
+The editor accepts the same code as the build: errors, completion, tooltips and Go to Definition work with const generics, and so does Rename. Between the `<>`, completion also offers constants.
+
+### Visual Studio
+
+You only need the package. Colours and the debugger work with const generics too.
 
 - When you add or remove the package while a solution is open, the errors in the editor follow after a few seconds. If you update it, Visual Studio uses the new version after its next start.
 - In a solution with many projects, the open file can show errors for about a second while Visual Studio loads it.
 - If you open a solution with the package in a Visual Studio in which you've had another solution open, errors can show for about two seconds.
 - The Watch window doesn't accept constants as type arguments, such as `new Setting<int, 400>()`. Everything else works there, including `N`'s own expressions such as `response.Code`.
+
+### VS Code
+
+You only need the package. If the editor still shows errors after you've added or updated it, although the build succeeds, run **Developer: Reload Window**. Rename and the debugger haven't been tested there yet.
+
+### JetBrains Rider
+
+Rider doesn't use Microsoft's compiler to check your code. It has a C# engine of its own, which only a plugin can extend. The plugin is in the package, which adds it to Rider when Rider loads your project. You only have to do this once:
+
+1. Restart Rider after you add the package.
+2. Rider asks whether you want to use the ConstGenerics plugin. Click **Accept**.
+
+Until you do, the editor shows errors, including CG0005, and builds in Rider stop with that error too. The plugin doesn't run before you accept it.
+
+When you update the package, it also adds the new version of the plugin. Rider uses it after its next start, and doesn't ask again. The package only writes to Rider's settings folder, and the plugin changes nothing in projects that don't use the package. To get rid of it, first remove the package from your projects, then uninstall the plugin under **Settings | Plugins | Installed**.
+
+This only happens for projects that reference the package themselves. If you just use a library that was built with it, nothing is added to your Rider. To use the syntax there as well, add the package to your project.
+
+Each version of the package supports one Rider release, now 2026.3. If you update Rider before there's a new package, set the property `ConstGenericsRiderCheck` to `false` in your project file. You can then build, but the editor will show errors.
+
+The debugger hasn't been tested in Rider yet.
 
 ## Libraries
 
@@ -198,10 +224,11 @@ public interface IConst<T>
 
 `class Response<T, int Status>` becomes `class Response<T, Status> where Status : struct, IConst<int>`, and the compiler reads `Status.Value` where you write `Status`. .NET compiles separate code for every constant, and numbers end up in it directly, so they cost nothing at run time.
 
-To make the C# compiler accept the syntax, the package extends it with [Harmony](https://github.com/pardeike/Harmony), a library that patches methods in memory. The files of your SDK and of Visual Studio never change.
+To make the C# compiler accept the syntax, the package extends it with [Harmony](https://github.com/pardeike/Harmony), a library that patches methods in memory. The files of your SDK and of your editor never change.
 
 - **In builds**, the compiler runs with a [startup hook](https://github.com/dotnet/runtime/blob/main/docs/design/features/host-startup-hook.md), an official feature of .NET. The hook patches it before it reads your code. It has a compiler server of its own, so other projects don't get the patched one.
-- **In Visual Studio**, the service that checks your code gets the same hook when a project with the package loads.
+- **In Visual Studio and VS Code**, the service that checks your code gets the same hook when a project with the package loads.
+- **In JetBrains Rider**, a plugin teaches Rider's own C# engine the same rules.
 
 In a patched compiler, the new syntax is only on for projects that have the package: it sets the symbol `CONST_GENERICS`, which the patches look for. If a patch doesn't fit the compiler, nothing is patched at all, and you get error CG0001.
 
@@ -212,6 +239,8 @@ There's more in [CONTRIBUTING.md](CONTRIBUTING.md#implementation-notes).
 | Property in the project file | Meaning |
 |---|---|
 | `ConstGenericsCompilerServer` | `false` compiles without a compiler server. This is slower, but leaves no process running. |
+| `ConstGenericsRiderCheck` | `false` doesn't add the plugin to [JetBrains Rider](#jetbrains-rider), and doesn't ask for it. |
+| `ConstGenericsAddRiderPlugin` | `true` also adds the plugin for a project that only gets the package through a library. The library's package can set it in a `buildTransitive` file. |
 
 ## License
 

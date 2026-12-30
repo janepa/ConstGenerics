@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using ConstGenerics.Tests.Shared;
 using Xunit;
 
 namespace ConstGenerics.VisualStudio.Tests;

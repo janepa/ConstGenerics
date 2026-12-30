@@ -1,0 +1,19 @@
+<idea-plugin require-restart="true">
+  <id>org.janepa.constgenerics</id>
+  <name>ConstGenerics</name>
+  <version>__VERSION__</version>
+  <vendor url="https://github.com/janepa/ConstGenerics">Jane Pop-Andov</vendor>
+  <idea-version since-build="__BUILD__" until-build="__BUILD__.*" />
+  <depends>com.intellij.modules.rider</depends>
+  <description><![CDATA[
+    <p>Support for the <a href="https://www.nuget.org/packages/ConstGenerics">ConstGenerics</a> NuGet package,
+    which lets C# code use constants as type arguments.</p>
+    <p>Rider checks C# with its own engine. This plugin teaches it what the package adds to the compiler: parameters such as
+    <code>class Buffer&lt;T, int Size&gt;</code>, and constants such as <code>new Buffer&lt;byte, 256&gt;()</code>. Projects that
+    don't use the package aren't affected.</p>
+  ]]></description>
+  <extensions defaultExtensionNs="com.intellij.rider.protocol">
+    <!-- Last: the plugin of MultipleInheritance sets the same variable, and this list contains the other. -->
+    <hostEnvProvider implementation="org.janepa.constgenerics.BackendEnvironment" order="last" />
+  </extensions>
+</idea-plugin>

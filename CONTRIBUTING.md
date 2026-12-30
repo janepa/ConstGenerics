@@ -6,6 +6,8 @@ Bug reports are welcome. For a bug, please add a small example that shows it, an
 
 - [Build and test](#build-and-test)
 - [Tests in Visual Studio](#tests-in-visual-studio)
+- [Tests in VS Code and Rider](#tests-in-vs-code-and-rider)
+- [The Rider plugin](#the-rider-plugin)
 - [Projects](#projects)
 - [Where to start](#where-to-start)
 - [Try the package in another solution](#try-the-package-in-another-solution)
@@ -46,6 +48,47 @@ dotnet test --project tests/ConstGenerics.VisualStudio.Tests
 
 Visual Studio runs on a desktop that you don't see, next to any that you have open. Each test class starts its own, one for each 8 GB of memory at the same time, and four at most. They aren't part of the default build. Run them before a release, and after an update of Visual Studio. GitHub runs them every week ([visual-studio.yml](.github/workflows/visual-studio.yml)).
 
+## Tests in VS Code and Rider
+
+They do the same in the installed VS Code (with the C# extension) and Rider, with the same solution. Each uses settings folders of its own, so yours stay as they are.
+
+```
+dotnet test --project tests/ConstGenerics.VSCode.Tests
+dotnet test --project tests/ConstGenerics.Rider.Tests
+```
+
+Rider only starts if it's activated. So its tests copy the file with your licence to their own settings folder, and delete the copy at the end. `InstallationTests` starts a Rider without the plugin, and checks that the package adds it. GitHub runs the tests in VS Code every week ([vscode.yml](.github/workflows/vscode.yml)), but can't run those in Rider.
+
+## The Rider plugin
+
+The plugin is compiled against an installed Rider, so it isn't part of the default build:
+
+```
+dotnet build src/ConstGenerics.Rider -c Release -t:BuildRiderPlugin -p:Version=1.0.0-local.1
+dotnet pack src/ConstGenerics.Package -c Release -o artifacts/feed -p:Version=1.0.0-local.1 -p:RiderPlugin=C:\...\artifacts\rider\ConstGenerics.Rider.1.0.0-local.1.zip
+```
+
+A package without `-p:RiderPlugin` works everywhere except in Rider. Both need the same version.
+
+The sample in this repository uses the files of the package without NuGet, so nothing adds the plugin for it. To open it in Rider, install the zip with **Settings | Plugins | ⚙ | Install Plugin from Disk**.
+
+The task `AddRiderPlugin` adds the plugin when Rider loads a project ([RiderPlugin.cs](src/ConstGenerics.BuildTasks/RiderPlugin.cs)). It does what Rider's own installer does, so Rider asks the user before it runs the plugin:
+
+| In Rider's settings folder | |
+|---|---|
+| `plugins/ConstGenerics-<version>` | The plugin. Each version has its own folder, because Rider has the files of the running one open. The new version deletes the old ones. |
+| `alien_plugins.txt` | The plugins that Rider asks about at its next start. Not for an update of a plugin that runs. |
+| `disabled_plugins.txt` | Only read: a plugin that the user disabled stays disabled. |
+| `options/pluginUpdateSources.xml` | Where each plugin comes from. Without it, Rider warns that it can't update the plugin. |
+
+The plugin repeats the rules of the compiler extension for Rider's engine. If you change one, change the other. If part of the engine isn't what the plugin expects, it patches nothing, and builds in Rider stop with CG0005.
+
+Rider keeps what it has read from the files when it closes. `OutdatedFiles` has it read them again after the package or the plugin was added, updated or removed.
+
+On Windows, the engine can only be patched if .NET ignores the machine code it ships with and compiles it when Rider starts. That has to include every assembly that builds on the patched ones. Otherwise .NET places some fields differently than the remaining machine code expects, and Rider reads wrong values or crashes. [AssembliesToCompile.txt](src/ConstGenerics.Rider/Rider/org/janepa/constgenerics/AssembliesToCompile.txt) lists them, and a test compares the list with the installed Rider.
+
+For a new Rider release, change `RiderVersion` and `RiderBuild` in the project file and the version in [rider.yml](.github/workflows/rider.yml), then run the tests in Rider.
+
 ## Projects
 
 | Folder | What it is |
@@ -55,12 +98,15 @@ Visual Studio runs on a desktop that you don't see, next to any that you have op
 | `src/ConstGenerics.Editor` | What only an editor needs: completion of constants, and everything that lets a running compiler service switch to const generics without showing false errors. |
 | `src/ConstGenerics.StartupHook` | Loads the extension into the compiler, its server or Visual Studio's service. |
 | `src/ConstGenerics.Compiler` | A small program that builds run instead of the compiler. It runs the real one with the startup hook. |
-| `src/ConstGenerics.BuildTasks` | The build task `ExtendEditor`. Visual Studio runs it when it loads a project. |
+| `src/ConstGenerics.BuildTasks` | The build tasks that editors run when they load a project: `ExtendEditor` for Visual Studio and VS Code, `AddRiderPlugin` for Rider. |
 | `src/ConstGenerics.Package` | Packs all of this into the NuGet package, with the MSBuild targets. |
+| `src/ConstGenerics.Rider` | See [The Rider plugin](#the-rider-plugin). |
 | `src/Shared` | Names and the log, compiled into several projects. |
 | `samples/ConstGenerics.Examples` | Examples that you can run. |
 | `tests/ConstGenerics.Tests` | See [Build and test](#build-and-test). |
 | `tests/ConstGenerics.VisualStudio.Tests` | See [Tests in Visual Studio](#tests-in-visual-studio). |
+| `tests/ConstGenerics.VSCode.Tests`, `tests/ConstGenerics.Rider.Tests` | See [Tests in VS Code and Rider](#tests-in-vs-code-and-rider). |
+| `tests/Shared` | The solution that the tests open in the editors, and how they start one on a hidden desktop. |
 
 Every project copies its output to `artifacts/package/<configuration>`, in the layout of the package. The samples use the package from there.
 
@@ -77,6 +123,7 @@ Every project copies its output to `artifacts/package/<configuration>`, in the l
 | Colours | `Patches.Editor.cs` |
 | The completion list | `ConstantCompletion.cs` |
 | What Visual Studio does when the package is installed | `CompilerExtension.cs`, then `EditorSupportImplementation.cs` |
+| What Rider accepts and shows | `EnginePatches.cs` in `src/ConstGenerics.Rider` has the list of all patches |
 | How the package gets into a build | `ConstGenerics.targets` in `src/ConstGenerics.Package/build` |
 
 ## Try the package in another solution
@@ -89,13 +136,13 @@ Add `artifacts/feed` as a package source of the other solution, and reference th
 
 ## Find out what the extension does
 
-Make the folder `%TEMP%\ConstGenerics\logs`. While it exists, each process that has the extension writes a log there: the compiler, its server, Visual Studio (`devenv`), its service (`DevHub`) and its builds (`MSBuild`). Delete the folder when you're done.
+Make the folder `%TEMP%\ConstGenerics\logs`. While it exists, each process that has the extension writes a log there: the compiler, its server, Visual Studio (`devenv`), its service (`DevHub`), VS Code's language server and builds (`dotnet`, `MSBuild`). Delete the folder when you're done.
 
 ## Releases
 
-Push a tag such as `v1.0.0-beta.1`. The tag is the version. [release.yml](.github/workflows/release.yml) builds, tests and packs, then waits for approval before it publishes to NuGet. Its first lines explain the one-time setup.
+Push a tag such as `v1.0.0-beta.1`. The tag is the version. [release.yml](.github/workflows/release.yml) builds, tests and packs, with the Rider plugin, then waits for approval before it publishes to NuGet. Its first lines explain the one-time setup.
 
-Before a release, run the tests in Visual Studio.
+Before a release, run the tests in Visual Studio, VS Code and Rider.
 
 ## Implementation notes
 

@@ -48,7 +48,9 @@ internal static partial class Patches
     {
         if (FindExpression(syntax) is { } expression)
         {
-            BoundExpression bound = __instance.BindExpression(expression, diagnostics);
+            // As C# does it for default values: nameof(…) needs a binder of its own.
+            var binder = new ExecutableCodeBinder(expression, __instance.ContainingMemberOrLambda, __instance);
+            BoundExpression bound = binder.BindExpression(expression, diagnostics);
             if (bound.ConstantValueOpt is { IsBad: false } constant && SetConstant(__instance, constant.Value ?? Constants.Null, bound.Type, expression, diagnostics, ref __result))
             {
                 return false;
@@ -99,6 +101,14 @@ internal static partial class Patches
             s_isBindingName = false;
         }
     }
+
+    /// <summary>Where a file first uses const generics: <c>int Size</c> or <c>256</c>.</summary>
+    internal static Location? FindConstGenerics(SyntaxNode root) => root.DescendantNodes().FirstOrDefault(node => node switch
+    {
+        TypeParameterSyntax parameter => IsConstant(parameter),
+        IdentifierNameSyntax { Parent: TypeArgumentListSyntax } name => IsLiteral(name.Identifier.Kind()),
+        _ => FindExpression(node) is not null,
+    })?.GetLocation();
 
     /// <summary>The expression that <see cref="ParseArgument"/> has put into an array type without an element type.</summary>
     private static ExpressionSyntax? FindExpression(SyntaxNode syntax) =>

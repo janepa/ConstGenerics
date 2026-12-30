@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-namespace ConstGenerics.VisualStudio.Tests;
+namespace ConstGenerics.Tests.Shared;
 
 /// <summary>
 /// A Windows desktop that nobody sees. The windows of a program there don't appear on the user's screen or taskbar, and

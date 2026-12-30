@@ -9,6 +9,7 @@ public sealed class DeclarationTests
     [Theory]
     [InlineData("class A<int N> { public int P => N; }", "new A<5>().P", 5)]
     [InlineData("struct A<int N> { public int P => N; }", "new A<5>().P", 5)]
+    [InlineData("class A<string S> { public string P => S; } class B { public static readonly A<nameof(B)> Field = new(); }", "B.Field.P", "B")]
     [InlineData("class A<int N, T, char C> { public string P => N + typeof(T).Name + C; }", "new A<5, string, 'x'>().P", "5Stringx")]
     [InlineData("record A<string Name, int N>(int X) { public string P => Name + N + X; }", "new A<\"x\", 1>(2).P", "x12")]
     [InlineData("interface I<int V> { int Version => V; } class A : I<7>;", "((I<7>)new A()).Version", 7)]

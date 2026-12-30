@@ -13,11 +13,20 @@
     <Project Path="src/ConstGenerics.CompilerExtension/ConstGenerics.CompilerExtension.csproj" />
     <Project Path="src/ConstGenerics.Editor/ConstGenerics.Editor.csproj" />
     <Project Path="src/ConstGenerics.Package/ConstGenerics.Package.csproj" />
+    <Project Path="src/ConstGenerics.Rider/ConstGenerics.Rider.csproj">
+      <Build Project="false" />
+    </Project>
     <Project Path="src/ConstGenerics.StartupHook/ConstGenerics.StartupHook.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/ConstGenerics.Rider.Tests/ConstGenerics.Rider.Tests.csproj">
+      <Build Project="false" />
+    </Project>
     <Project Path="tests/ConstGenerics.Tests/ConstGenerics.Tests.csproj" />
     <Project Path="tests/ConstGenerics.VisualStudio.Tests/ConstGenerics.VisualStudio.Tests.csproj">
+      <Build Project="false" />
+    </Project>
+    <Project Path="tests/ConstGenerics.VSCode.Tests/ConstGenerics.VSCode.Tests.csproj">
       <Build Project="false" />
     </Project>
   </Folder>

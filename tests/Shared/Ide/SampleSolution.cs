@@ -2,9 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using ConstGenerics.Tests.Shared;
 
-namespace ConstGenerics.VisualStudio.Tests;
+namespace ConstGenerics.Tests.Shared;
 
 /// <summary>
 /// A solution with projects that use the freshly packed package, and some that don't. A line that must be reported ends with
@@ -17,6 +16,9 @@ internal sealed class SampleSolution
 
     /// <summary>An application that uses the library, which a test debugs (WinExe: without a window).</summary>
     public const string Started = "Started";
+
+    /// <summary>All kinds of declarations, constants and uses, without a mistake.</summary>
+    public const string Everything = "Everything";
 
     /// <summary>Mistakes with const generics.</summary>
     public const string Invalid = "Invalid";
@@ -72,6 +74,119 @@ internal sealed class SampleSolution
                     _buffer = new();
                     int sum = Tools.Twice<21>() + _buffer.Length + new Container<int, 'm'>().Get();
                     Console.WriteLine($"{code} {text} {sum} {new Container<string, null>().Get()}"); // stop here
+                }
+            }
+            """),
+        [Everything] = (Reference, "Everything.cs", /*lang=c#-test*/ """
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+
+            namespace All;
+
+            public class Container<T, T Value> { public T Get() => Value; }
+            public class Response<T, int Status>(T body) { public T Body => body; public int Code => Status; public bool IsError => Status >= 400; }
+            public struct Size<int N> { public int Number => N; }
+            public record Named<string Name, int N>(int X) { public string Text => Name + N + X + Name.Length + Name[0]; }
+            public interface IVersioned<int V> { int Version => V; }
+            public class Versioned : IVersioned<7>;
+            public delegate int Scale<int Factor>(int x);
+            public class Base<int Max> { public virtual string Info() => "max " + Max; }
+            public class Derived : Base<8> { public override string Info() => "A " + base.Info(); }
+            public class Outer<int A> { public class Inner<int B> { public int Product => A * B; } }
+            public class Reference<T, int N> where T : class { public T? Item; public int P => N; }
+            public partial class Parts<int N>;
+            public partial class Parts<int N> { public int P => N; }
+            public class Planned<DayOfWeek Day> { public string Text => Day.ToString(); public bool IsWeekend => Day is DayOfWeek.Saturday or DayOfWeek.Sunday; }
+            [AttributeUsage(AttributeTargets.Class)] public class LimitAttribute<int N> : Attribute { public int Max => N; }
+            [AttributeUsage(AttributeTargets.GenericParameter)] public class MarkAttribute : Attribute;
+            [Limit<5>] public class Marked<[Mark] int N> { public int P => N; }
+            public static class Counter<int N> { private static int s_n; public static int Next() => ++s_n + N; }
+            public static class Shifts { public static int Shift<int N>(this int x) => x + N; }
+
+            public static class Handler
+            {
+                public static string Handle(Response<string, 200> response) => response.Body;
+                public static string Handle(Response<string, 404> response) => "Try another page" + response.Code;
+            }
+
+            public class Matrix<int Rows, int Columns>
+            {
+                private readonly double[] _cells = new double[Rows * Columns];
+
+                public Matrix<Rows, Other> Times<int Other>(Matrix<Columns, Other> right)
+                {
+                    var result = new Matrix<Rows, Other>();
+                    for (int row = 0; row < Rows; row++)
+                        for (int column = 0; column < Other; column++)
+                            for (int i = 0; i < Columns; i++)
+                                result._cells[row * Other + column] += _cells[row * Columns + i] * right._cells[i * Other + column];
+                    return result;
+                }
+
+                public override string ToString() => $"{Rows}x{Columns}: {string.Join(" ", _cells)}";
+            }
+
+            public class Packet
+            {
+                private const int Header = 16;
+                public Container<int, Header>? One;
+                public Container<int, 2 * Header>? Two;
+                public Container<int, Header * 2 + 1>? Three;
+                public Container<int, (Header > 8 ? 1 : 0)>? Four;
+                public Container<string, "a" + "b">? Five;
+                public Container<int, -5>? Six;
+                public Container<int, ~5 & 0xFF | 1 << 4 ^ 3>? Seven;
+                public Container<bool, !false>? Eight;
+                public Container<byte, (byte)5>? Nine;
+                public Container<int, int.MaxValue>? Ten;
+                public Container<int, sizeof(long)>? Eleven;
+                public Container<string, nameof(Packet)>? Twelve;
+                public Container<string, @"c:\temp">? Thirteen;
+                public Container<DayOfWeek, DayOfWeek.Friday>? Fourteen;
+                public Container<int?, 5>? Fifteen;
+                public Container<int?, null>? Sixteen;
+                public Container<decimal, 1.5m>? Seventeen;
+                public Container<long, 5>? Eighteen;
+                public Container<double, 1e3>? Nineteen;
+                public Container<object, DayOfWeek.Monday>? Twenty;
+                public Container<char, '\n'>? TwentyOne;
+                public Container<DateTime, default>? TwentyTwo;
+                public Dictionary<string, List<Container<int, 5>>>? Nested;
+                public Container<int, 5>[]? Array;
+                public (Container<int, 5> First, Container<int, 6> Second) Pair;
+            }
+
+            public static class Uses
+            {
+                public static int SizeOf<int Rows, int Columns>(Matrix<Rows, Columns> matrix) => Rows * Columns + matrix.GetHashCode();
+                public static int Twice<int N>() => N * 2;
+                public static T Same<T, T Value>() => Value;
+
+                public static object[] All(object o)
+                {
+                    var response = new Response<string, 404>("Nothing here");
+                    var a = new Matrix<2, 3>();
+                    Matrix<2, 4> product = a.Times(new Matrix<3, 4>());
+                    int Add<int N>(int x) => x + N;
+                    Container<int, 5> five = new();
+                    Container<int, 'm'> same = new Container<int, 109>();
+                    Container<int, 2 + 3> sum = five;
+                    string kind = o switch { Container<int, 4> => "four", Container<int, 5> { } => "five", _ => "?" };
+                    if (o is Container<int, 5> found && a.ToString().Length > 5)
+                    {
+                        kind += found.Get();
+                    }
+
+                    return
+                    [
+                        Handler.Handle(response), response.IsError, product, SizeOf(a), Twice<21>(), Twice<'m'>(), Same<string, "v">(), Same<object, null>(),
+                        Add<5>(10), 5.Shift<7>(), ((Func<int>)Twice<4>)(), ((Scale<10>)(x => x * 10))(3), Counter<1>.Next() + Counter<2>.Next(),
+                        new Outer<2>.Inner<3>().Product, new Size<5>().Number, new Named<"x", 1>(2).Text, ((IVersioned<7>)new Versioned()).Version, new Derived().Info(),
+                        new Reference<string, 5>().P, new Parts<5>().P, new Planned<DayOfWeek.Friday>().Text, new Marked<5>().P, same, sum, kind,
+                        o is Container<int, 6>, (o as Container<int, 6>) == null, typeof(Container<,>), typeof(Container<int, 5>).Name, default(Container<int, 5>) == null,
+                        new List<Container<int, 5>> { new(), new() }.Sum(x => x.Get()), new Container<int, 5>[] { new() }[0].Get(), new Container<object, 12.5f>().Get(),
+                    ];
                 }
             }
             """),

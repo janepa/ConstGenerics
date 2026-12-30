@@ -32,6 +32,19 @@ internal static class Processes
         }
     }
 
+    /// <inheritdoc cref="FindParent(Process)"/>
+    public static int FindParent(int process)
+    {
+        try
+        {
+            return FindParent(Process.GetProcessById(process));
+        }
+        catch (ArgumentException)
+        {
+            return 0; // it has ended
+        }
+    }
+
     [DllImport("ntdll.dll")]
     private static extern int NtQueryInformationProcess(IntPtr process, int kind, [Out] IntPtr[] information, int size, out int length);
 }

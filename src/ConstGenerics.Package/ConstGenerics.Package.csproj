@@ -7,7 +7,7 @@
     <PackageId>ConstGenerics</PackageId>
     <Version Condition="'$(Version)' == ''">1.0.0-beta.1</Version>
     <Title>Const generics for C#</Title>
-    <Description>Constants as type arguments in C#: class Buffer&lt;T, int Size&gt; and new Buffer&lt;byte, 256&gt;(), like templates in C++. Works in builds and in Visual Studio.</Description>
+    <Description>Constants as type arguments in C#: class Buffer&lt;T, int Size&gt; and new Buffer&lt;byte, 256&gt;(), like templates in C++. Works in builds, Visual Studio, VS Code and JetBrains Rider.</Description>
     <PackageTags>csharp;generics;const-generics;templates;roslyn;compiler</PackageTags>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/janepa/ConstGenerics</PackageProjectUrl>
@@ -35,6 +35,8 @@
     <None Include="$(PackageLayout)lib\net8.0\ConstGenerics.dll;$(PackageLayout)lib\net8.0\ConstGenerics.xml" Pack="true" PackagePath="lib\net8.0\" Visible="false" />
     <None Include="$(PackageLayout)analyzers\dotnet\cs\ConstGenerics.CompilerExtension.dll;$(PackageLayout)analyzers\dotnet\cs\ConstGenerics.Editor.dll" Pack="true" PackagePath="analyzers\dotnet\cs\" Visible="false" />
     <None Include="$(PackageLayout)tools\ConstGenerics.StartupHook.dll;$(PackageLayout)tools\ConstGenerics.Compiler.exe;$(PackageLayout)tools\ConstGenerics.BuildTasks.dll" Pack="true" PackagePath="tools\" Visible="false" />
+    <!-- The plugin that BuildRiderPlugin has built (see CONTRIBUTING.md). Without it, the package works everywhere except in Rider. -->
+    <None Include="$(RiderPlugin)" Condition="'$(RiderPlugin)' != ''" Pack="true" PackagePath="rider\" Visible="false" />
     <None Include="build\ConstGenerics.targets" Pack="true" PackagePath="build\" />
     <None Include="buildTransitive\ConstGenerics.targets" Pack="true" PackagePath="buildTransitive\" />
     <None Include="README.md" Pack="true" PackagePath="\" />
@@ -42,5 +44,9 @@
     <None Include="..\..\NOTICE.txt" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
+
+  <Target Name="_CheckRiderPlugin" BeforeTargets="GenerateNuspec" Condition="'$(RiderPlugin)' != '' and !Exists('$(RiderPlugin)')">
+    <Error Text="The Rider plugin was not found: '$(RiderPlugin)'. Pass a full path." />
+  </Target>
 
 </Project>

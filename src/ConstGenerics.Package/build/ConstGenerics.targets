@@ -89,4 +89,76 @@
     </ItemGroup>
   </Target>
 
+
+  <!--
+    JetBrains Rider checks C# with its own engine, which only a plugin can extend. Without it, Rider shows errors in code
+    that compiles. The plugin is in this package, in the folder 'rider'. So in Rider, until the plugin runs:
+
+    1. the task AddRiderPlugin adds it to Rider, already when Rider loads the project, which is right after the package is
+       added. Rider doesn't run it yet: at its next start, it asks the user to accept or disable the plugin;
+    2. error CG0005, in the editor and in builds, says to restart Rider.
+
+    After that, a newer package adds its newer plugin, and Rider uses it from the next start on.
+
+    Only for projects that reference this package themselves. Someone who uses a library that is built with it didn't
+    choose it, so nothing is added to their Rider, and their builds don't ask for the plugin. The author of the library
+    can change that for them: with a buildTransitive/<package>.props that sets ConstGenericsAddRiderPlugin=true.
+
+    Rider's backend sets JETBRAINS_RESTORE_DESIGN_TIME_BUILD for every MSBuild process it starts, and the plugin sets
+    ConstGenericsRiderPlugin and ConstGenericsRiderPluginVersion there. Other editors and 'dotnet build' set none of them,
+    so nothing happens in them.
+
+    ConstGenericsRiderCheck=false turns all of this off, for a Rider version that the plugin doesn't support yet.
+  -->
+  <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(JETBRAINS_RESTORE_DESIGN_TIME_BUILD)' == 'true' and '$(ConstGenericsRiderCheck)' != 'false'">
+    <_ConstGenericsInRider>true</_ConstGenericsInRider>
+    <ConstGenericsRiderPluginMissing Condition="'$(ConstGenericsRiderPlugin)' != 'true'">true</ConstGenericsRiderPluginMissing>
+  </PropertyGroup>
+
+  <!-- For CG0005 in the editor. -->
+  <ItemGroup Condition="'$(ConstGenericsRiderPluginMissing)' == 'true'">
+    <CompilerVisibleProperty Include="ConstGenericsRiderPluginMissing" />
+  </ItemGroup>
+
+  <!-- In a target, since the properties of a project can't depend on its items. Also before the compiler gets the property. -->
+  <Target Name="_ConstGenericsFindOwnReference"
+          BeforeTargets="ResolveReferences;PrepareForBuild;GenerateMSBuildEditorConfigFileCore"
+          Condition="'$(_ConstGenericsInRider)' == 'true'">
+    <PropertyGroup>
+      <_ConstGenericsHasOwnReference>@(PackageReference->AnyHaveMetadataValue('Identity', 'ConstGenerics'))</_ConstGenericsHasOwnReference>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_ConstGenericsHasOwnReference)' != 'true' and '$(ConstGenericsAddRiderPlugin)' != 'true'">
+      <_ConstGenericsInRider>false</_ConstGenericsInRider>
+      <ConstGenericsRiderPluginMissing>false</ConstGenericsRiderPluginMissing>
+    </PropertyGroup>
+  </Target>
+
+  <UsingTask TaskName="ConstGenerics.AddRiderPlugin" AssemblyFile="$(ConstGenericsRoot)tools\ConstGenerics.BuildTasks.dll" Condition="'$(_ConstGenericsInRider)' == 'true'" />
+
+  <Target Name="_ConstGenericsAddRiderPlugin"
+          BeforeTargets="ResolveReferences;PrepareForBuild"
+          DependsOnTargets="_ConstGenericsFindOwnReference"
+          Condition="'$(_ConstGenericsInRider)' == 'true'">
+    <PropertyGroup>
+      <_ConstGenericsRiderPlugins>$([MSBuild]::NormalizePath('$(ConstGenericsRoot)', 'rider'))</_ConstGenericsRiderPlugins>
+      <_ConstGenericsRiderPluginIsCurrent Condition="'$(ConstGenericsRiderPluginMissing)' != 'true' and Exists('$(_ConstGenericsRiderPlugins)\ConstGenerics.Rider.$(ConstGenericsRiderPluginVersion).zip')">true</_ConstGenericsRiderPluginIsCurrent>
+    </PropertyGroup>
+    <AddRiderPlugin Plugins="$(_ConstGenericsRiderPlugins)"
+                    Condition="'$(_ConstGenericsInRider)' == 'true' and '$(_ConstGenericsRiderPluginIsCurrent)' != 'true'" ContinueOnError="true">
+      <Output TaskParameter="Advice" PropertyName="_ConstGenericsRiderAdvice" />
+    </AddRiderPlugin>
+    <Message Condition="'$(ConstGenericsRiderPluginMissing)' != 'true' and '$(_ConstGenericsRiderAdvice)' != ''" Importance="high" Text="$(_ConstGenericsRiderAdvice)" />
+  </Target>
+
+  <!-- Not in the builds that Rider runs only to load the project: an error there would hide the project's references. -->
+  <Target Name="_ConstGenericsCheckRiderPlugin"
+          BeforeTargets="PrepareForBuild"
+          DependsOnTargets="_ConstGenericsAddRiderPlugin"
+          Condition="'$(ConstGenericsRiderPluginMissing)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(SkipCompilerExecution)' != 'true'">
+    <PropertyGroup>
+      <_ConstGenericsRiderAdvice Condition="'$(_ConstGenericsRiderAdvice)' == ''">ConstGenerics needs its plugin in Rider, but couldn't add it. The build output says why.</_ConstGenericsRiderAdvice>
+    </PropertyGroup>
+    <Error Condition="'$(ConstGenericsRiderPluginMissing)' == 'true'" Code="CG0005" Text="$(_ConstGenericsRiderAdvice)" />
+  </Target>
+
 </Project>

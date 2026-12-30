@@ -126,7 +126,7 @@ internal static partial class Patches
 
         if (MissingLibrary.Check(__instance.Compilation, diagnostics, node.Location))
         {
-            __result = new BoundBadExpression(node, LookupResultKind.Empty, ImmutableArray<Symbol?>.Empty, ImmutableArray<BoundExpression>.Empty, __instance.CreateErrorType());
+            __result = __instance.BadExpression(node);
         }
     }
 }

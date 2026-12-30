@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\src\ConstGenerics.CompilerExtension\ConstGenerics.CompilerExtension.csproj" />
     <ProjectReference Include="..\..\src\ConstGenerics.Editor\ConstGenerics.Editor.csproj" />
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <Compile Include="..\..\src\ConstGenerics.BuildTasks\RiderPlugin.cs;..\..\src\Shared\PluginVersion.cs" LinkBase="Rider" />
     <AssemblyMetadata Include="Repository" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
   </ItemGroup>
 

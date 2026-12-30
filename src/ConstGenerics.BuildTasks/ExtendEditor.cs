@@ -101,7 +101,7 @@ public sealed class ExtendEditor : ITask
     {
         if (key is null)
         {
-            return Processes.WithRuntime("Microsoft.CodeAnalysis.LanguageServer").Where(p => p.Id == parent); // VS Code
+            return FindLanguageServers();
         }
 
         List<IGrouping<int, Process>> services = [.. Processes.WithRuntime("DevHub").GroupBy(Processes.FindParent)];
@@ -131,6 +131,27 @@ public sealed class ExtendEditor : ITask
         }
 
         return [];
+    }
+
+    /// <summary>The language servers of the Visual Studio Code that builds.</summary>
+    /// <remarks>
+    /// Its extension host, a process for each window, starts the language server. Without the C# Dev Kit, the server starts the
+    /// build, and with it, a process next to the server does. A build process can also be left over from another window. Then
+    /// only the variable is right, which has the main process. That gives the servers of all of its windows. It does no harm to
+    /// extend those too.
+    /// </remarks>
+    private static List<Process> FindLanguageServers()
+    {
+        _ = int.TryParse(Environment.GetEnvironmentVariable("VSCODE_PID"), out int main);
+        List<int> ancestors = [];
+        for (int id = Process.GetCurrentProcess().Id; id != 0 && !ancestors.Contains(id) && ancestors.Count < 20; id = Processes.FindParent(id))
+        {
+            ancestors.Add(id);
+        }
+
+        List<(Process Server, int Host)> servers = [.. Processes.WithRuntime("Microsoft.CodeAnalysis.LanguageServer").Select(p => (p, Processes.FindParent(p)))];
+        List<Process> own = [.. servers.Where(s => ancestors.Contains(s.Server.Id) || (s.Host != 0 && ancestors.Contains(s.Host))).Select(s => s.Server)];
+        return own.Count > 0 || main == 0 ? own : [.. servers.Where(s => Processes.FindParent(s.Host) == main).Select(s => s.Server)];
     }
 
     /// <summary>When the service closes, it changes the session files of these projects, so that this also runs in the next session.</summary>
