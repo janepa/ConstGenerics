@@ -1,0 +1,52 @@
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
+namespace ConstGenerics.VisualStudio.Tests;
+
+/// <summary>Installing and updating the package while the solution is open, in a solution where no other project has it.</summary>
+public sealed class InstallationTests
+{
+    [Fact]
+    public void InstallAndUpdate()
+    {
+        var solution = new SampleSolution("installation", SampleSolution.Toggled, SampleSolution.NoPackage);
+        solution.ReferencePackage(PackageReference.Removed);
+        using var visualStudio = new VisualStudio(solution);
+        visualStudio.AssertErrors(solution.InToggledWithoutPackage);
+
+        solution.ReferencePackage(PackageReference.Installed); // its compiler has never seen the package before
+        visualStudio.AssertErrors([]);
+
+        // The compiler keeps the first version until Visual Studio closes. That must not matter.
+        solution.ReferencePackage(PackageReference.Updated);
+        visualStudio.AssertErrors([]);
+        string file = solution.PathOf(SampleSolution.Toggled, "Toggled.cs");
+        int line = visualStudio.Replace(file, "new Buffer<byte, 256>().Length;", "new Buffer<byte, 512>().Length + new Buffer<int, true>().Length;");
+        visualStudio.AssertErrors([new Problem(SampleSolution.Toggled, "Toggled.cs", line)]);
+        visualStudio.Undo(file);
+        visualStudio.AssertErrors([]);
+        Assert.Equal(0, visualStudio.Build(SampleSolution.Toggled));
+    }
+}
+
+/// <summary>Opening a solution again, with the package and after it was removed.</summary>
+public sealed class ReopeningTests
+{
+    [Fact]
+    public void ReopenAndRemove()
+    {
+        var solution = new SampleSolution("reopening", SampleSolution.Toggled, SampleSolution.NoPackage);
+        List<Problem> others = solution.Expected.ToList();
+        for (int i = 0; i < 2; i++)
+        {
+            using var visualStudio = new VisualStudio(solution);
+            visualStudio.AssertErrors([]);
+            Assert.Empty(visualStudio.Seen.Except(others)); // not for a moment
+        }
+
+        solution.ReferencePackage(PackageReference.CommentedOut);
+        using var last = new VisualStudio(solution);
+        last.AssertErrors(solution.InToggledWithoutPackage);
+    }
+}

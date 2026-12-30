@@ -1,0 +1,27 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="CONTRIBUTING.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/ConstGenerics/ConstGenerics.csproj" />
+    <Project Path="src/ConstGenerics.BuildTasks/ConstGenerics.BuildTasks.csproj" />
+    <Project Path="src/ConstGenerics.Compiler/ConstGenerics.Compiler.csproj" />
+    <Project Path="src/ConstGenerics.CompilerExtension/ConstGenerics.CompilerExtension.csproj" />
+    <Project Path="src/ConstGenerics.Editor/ConstGenerics.Editor.csproj" />
+    <Project Path="src/ConstGenerics.Package/ConstGenerics.Package.csproj" />
+    <Project Path="src/ConstGenerics.StartupHook/ConstGenerics.StartupHook.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ConstGenerics.Tests/ConstGenerics.Tests.csproj" />
+    <Project Path="tests/ConstGenerics.VisualStudio.Tests/ConstGenerics.VisualStudio.Tests.csproj">
+      <Build Project="false" />
+    </Project>
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/ConstGenerics.Examples/ConstGenerics.Examples.csproj" />
+  </Folder>
+</Solution>

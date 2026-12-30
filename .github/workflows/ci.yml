@@ -1,0 +1,66 @@
+# Builds and tests every push to main and every pull request. Publishing is separate: see release.yml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # Linux and macOS haven't been tested yet: they run, but don't fail the check, until they're known to pass.
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            experimental: false
+          - os: ubuntu-latest
+            experimental: true
+          - os: macos-latest
+            experimental: true
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        run: dotnet build ConstGenerics.slnx -c Release
+
+      - name: Test
+        run: dotnet test --project tests/ConstGenerics.Tests -c Release --no-build
+
+      - name: Run the samples
+        run: dotnet run --project samples/ConstGenerics.Examples -c Release --no-build
+
+      - name: Pack
+        if: matrix.os == 'windows-latest'
+        run: dotnet pack src/ConstGenerics.Package -c Release --no-build -o artifacts/feed -p:Version=0.0.0-ci.${{ github.run_number }}
+
+      - name: Upload package
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: artifacts/feed/*.nupkg

@@ -1,0 +1,92 @@
+<Project>
+
+  <!--
+    NuGet imports this into every project that references the ConstGenerics package. Without this import, a project has
+    nothing of the package: no symbol, no other compiler, no analyzers. Then its code is ordinary C# again.
+
+    ConstGenericsRoot is the folder of the package. This repository's own projects set it to artifacts\package\<configuration>\.
+  -->
+  <PropertyGroup Condition="'$(_ConstGenericsImported)' != 'true' and '$(MSBuildProjectExtension)' == '.csproj'">
+    <_ConstGenericsImported>true</_ConstGenericsImported>
+    <_ConstGenericsIsOn>true</_ConstGenericsIsOn>
+    <ConstGenericsRoot Condition="'$(ConstGenericsRoot)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..'))</ConstGenericsRoot>
+
+    <!-- The extended compiler only accepts const generics in code with this symbol, so other projects are not affected. -->
+    <DefineConstants>$(DefineConstants);CONST_GENERICS</DefineConstants>
+
+    <!-- An editor doesn't parse a file again if only symbols change and the file has no #if. It does if a feature changes: so the
+         errors go away when the package is added to an open project, and come back when it is removed. -->
+    <Features>$(Features);const-generics</Features>
+  </PropertyGroup>
+
+  <!--
+    Builds: the compiler has to be extended before it reads the first file, so it gets a .NET startup hook.
+
+    On Windows, tools\ConstGenerics.Compiler.exe takes the place of the compiler, and runs it with the hook and a compiler
+    server of its own. ConstGenericsCompilerServer=false compiles without a server, as UseSharedCompilation=false does.
+    Elsewhere, the compiler gets the hook directly, always without a server, which is slower.
+  -->
+  <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(_ConstGenericsCompilerIsSet)' != 'true'">
+    <_ConstGenericsCompilerIsSet>true</_ConstGenericsCompilerIsSet>
+    <ConstGenericsCompilerServer Condition="'$(ConstGenericsCompilerServer)' == '' and '$(UseSharedCompilation)' == 'false'">false</ConstGenericsCompilerServer>
+    <_ConstGenericsUseLauncher Condition="'$(_ConstGenericsUseLauncher)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">true</_ConstGenericsUseLauncher>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(_ConstGenericsUseLauncher)' == 'true' and '$(CscToolExe)' == ''">
+    <CscToolPath>$(ConstGenericsRoot)tools</CscToolPath>
+    <CscToolExe>ConstGenerics.Compiler.exe</CscToolExe>
+    <CscEnvironment>$(CscEnvironment);CONST_GENERICS_CSC=$([MSBuild]::NormalizePath('$(NetCoreRoot)', 'sdk', '$(NETCoreSdkVersion)', 'Roslyn', 'bincore', 'csc.dll'));CONST_GENERICS_SERVER=$(ConstGenericsCompilerServer)</CscEnvironment>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(_ConstGenericsUseLauncher)' != 'true' and !$(CscEnvironment.Contains('ConstGenerics.StartupHook'))">
+    <UseSharedCompilation>false</UseSharedCompilation>
+    <CscEnvironment>$(CscEnvironment);DOTNET_STARTUP_HOOKS=$(ConstGenericsRoot)tools/ConstGenerics.StartupHook.dll</CscEnvironment>
+  </PropertyGroup>
+
+  <!--
+    NuGet installs the package into any project, because its build targets and analyzers aren't tied to a target framework.
+    Only the runtime library is, so an older target would fail with errors that say nothing. Stop with a clear one instead.
+  -->
+  <Target Name="_ConstGenericsCheckTargetFramework"
+          BeforeTargets="PrepareForBuild"
+          Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(TargetFramework)' != '' and !$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">
+    <Error Code="CG0003"
+           Text="ConstGenerics requires .NET 8 or later, but this project targets $(TargetFramework). In a project that targets several frameworks, reference the package only for net8.0 and later." />
+  </Target>
+
+  <!--
+    Editors: Visual Studio runs these targets when it loads a project (a "design-time build"). Real builds skip them.
+
+    1. The task ExtendEditor has Visual Studio's compiler service extended before it gets the project.
+    2. Visual Studio keeps the results of these builds for its next session, as long as their input files are the same. The
+       task has to run in each session, so the service changes ConstGenerics.session.txt when it closes.
+    3. The service changes ConstGenerics.refresh.txt when Visual Studio should ask for the errors again.
+  -->
+  <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true'">
+    <_ConstGenericsSessionFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'ConstGenerics.session.txt'))</_ConstGenericsSessionFile>
+    <_ConstGenericsRefreshFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'ConstGenerics.refresh.txt'))</_ConstGenericsRefreshFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(BuildingInsideVisualStudio)' == 'true' and '$(_ConstGenericsSessionIsSet)' != 'true'">
+    <AdditionalDesignTimeBuildInput Include="$(_ConstGenericsSessionFile)" ContentSensitive="true" />
+  </ItemGroup>
+  <PropertyGroup>
+    <_ConstGenericsSessionIsSet>true</_ConstGenericsSessionIsSet>
+  </PropertyGroup>
+
+  <UsingTask TaskName="ConstGenerics.ExtendEditor" AssemblyFile="$(ConstGenericsRoot)tools\ConstGenerics.BuildTasks.dll" Condition="'$(_ConstGenericsIsOn)' == 'true'" />
+
+  <Target Name="_ConstGenericsExtendEditor"
+          BeforeTargets="ResolvePackageAssets;ResolveAssemblyReferences;CoreCompile"
+          Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(DesignTimeBuild)' == 'true'">
+    <WriteLinesToFile File="$(_ConstGenericsSessionFile)" Lines="0" Condition="!Exists('$(_ConstGenericsSessionFile)')" ContinueOnError="true" />
+    <ExtendEditor Hook="$(ConstGenericsRoot)tools\ConstGenerics.StartupHook.dll" SessionFile="$(_ConstGenericsSessionFile)" ContinueOnError="true" />
+  </Target>
+
+  <Target Name="_ConstGenericsAddRefreshFile"
+          BeforeTargets="CoreCompile"
+          Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(DesignTimeBuild)' == 'true' and '$(BuildingInsideVisualStudio)' == 'true'">
+    <WriteLinesToFile File="$(_ConstGenericsRefreshFile)" Lines="0" Condition="!Exists('$(_ConstGenericsRefreshFile)')" ContinueOnError="true" />
+    <ItemGroup>
+      <AdditionalFiles Include="$(_ConstGenericsRefreshFile)" Condition="Exists('$(_ConstGenericsRefreshFile)')" />
+    </ItemGroup>
+  </Target>
+
+</Project>

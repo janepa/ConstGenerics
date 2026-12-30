@@ -1,0 +1,113 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Classification;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Rename;
+using Microsoft.CodeAnalysis.Text;
+using Xunit;
+
+namespace ConstGenerics.Tests;
+
+/// <summary>The parts of the compiler and of Roslyn that editors use. The rest is in ConstGenerics.VisualStudio.Tests.</summary>
+public sealed class EditorTests
+{
+    private const string Code = "class Buffer<T, int Size> { public int Length => Size; } class A { Buffer<byte, 2 * 8> a = new Buffer<byte, 16>(); }";
+
+    [Fact]
+    public void NamesAreShownAsTheyAreWritten()
+    {
+        (SemanticModel model, SyntaxNode root) = Analyze(Code);
+        ISymbol field = model.GetDeclaredSymbol(root.DescendantNodes().OfType<VariableDeclaratorSyntax>().Single(), TestContext.Current.CancellationToken)!;
+        Assert.Equal("Buffer<byte, 16> A.a", field.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat.WithMemberOptions(SymbolDisplayMemberOptions.IncludeType | SymbolDisplayMemberOptions.IncludeContainingType)));
+    }
+
+    [Fact]
+    public void AParameterIsFoundFromItsUse()
+    {
+        (SemanticModel model, SyntaxNode root) = Analyze(Code);
+        IdentifierNameSyntax use = root.DescendantNodes().OfType<IdentifierNameSyntax>().Single(n => n.Identifier.Text == "Size");
+        Assert.Equal("Size", model.GetSymbolInfo(use, TestContext.Current.CancellationToken).Symbol?.ToDisplayString());
+    }
+
+    /// <summary>In the type of a field, of a parameter, and of a local variable.</summary>
+    [Theory]
+    [InlineData("Max")]
+    [InlineData("Limits.Max")]
+    [InlineData("2 * Max")]
+    [InlineData("(Limits.Max + 1)")]
+    public async Task ConstantsAreRenamedWhereTheyAreTypeArguments(string constant)
+    {
+        string code = $"class Buffer<T, int Size> {{ }} class Limits {{ public const int Max = 64; Buffer<byte, {constant}>? a; void M(Buffer<byte, {constant}> p) {{ Buffer<byte, {constant}>? l = null; }} }}";
+        string renamed = await Rename(code, "Max", "Largest");
+        Assert.Equal(code.Replace("Max", "Largest"), renamed);
+    }
+
+    [Fact]
+    public async Task ParametersAreRenamed()
+    {
+        const string Before = "class Buffer<T, int Size> { int Length => Size; Buffer<T, Size>? Next; int this[int i] => i % Size; }";
+        Assert.Equal(Before.Replace("Size", "Count"), await Rename(Before, "Size", "Count"));
+    }
+
+    /// <summary>Renames the thing with a name.</summary>
+    private static async Task<string> Rename(string code, string name, string newName)
+    {
+        using var workspace = new AdhocWorkspace();
+        Document document = Add(workspace, code);
+        SemanticModel model = (await document.GetSemanticModelAsync(TestContext.Current.CancellationToken))!;
+        SyntaxNode root = (await document.GetSyntaxRootAsync(TestContext.Current.CancellationToken))!;
+        ISymbol symbol = root.DescendantNodes().Where(n => n is VariableDeclaratorSyntax or TypeParameterSyntax).Select(n => model.GetDeclaredSymbol(n)!).Single(s => s.Name == name);
+        Solution solution = await Renamer.RenameSymbolAsync(document.Project.Solution, symbol, new SymbolRenameOptions(), newName, TestContext.Current.CancellationToken);
+        return (await solution.GetDocument(document.Id)!.GetTextAsync(TestContext.Current.CancellationToken)).ToString();
+    }
+
+    private static Document Add(AdhocWorkspace workspace, string code) => workspace.AddProject("Test", LanguageNames.CSharp)
+        .WithParseOptions(Language.Installed).WithMetadataReferences(Language.Compile("").References).AddDocument("a.cs", code);
+
+    [Fact]
+    public void FormattingKeepsTheCode()
+    {
+        using var workspace = new AdhocWorkspace();
+        SyntaxNode root = Analyze("class Buffer<T,int   Size>{Buffer<T,16>?a;Buffer<T, -1   +  2>?b;}").Root;
+        string formatted = Formatter.Format(root, workspace, cancellationToken: TestContext.Current.CancellationToken).ToFullString();
+        Assert.Contains("class Buffer<T, int Size>", formatted);
+        Assert.Contains("Buffer<T, 16>? a;", formatted);
+        Assert.Contains("Buffer<T, -1 + 2>? b;", formatted);
+    }
+
+    [Fact]
+    public async Task ConstantsHaveTheirOwnColours()
+    {
+        using var workspace = new AdhocWorkspace();
+        const string Text = "class Buffer<T, int Size>; class A { Buffer<byte, 16> a; Buffer<string, null> b; }";
+        IEnumerable<ClassifiedSpan> spans = await Classifier.GetClassifiedSpansAsync(Add(workspace, Text), new TextSpan(0, Text.Length), TestContext.Current.CancellationToken);
+        Dictionary<string, List<string>> colours = spans.GroupBy(s => Text.Substring(s.TextSpan.Start, s.TextSpan.Length)).ToDictionary(g => g.Key, g => g.Select(s => s.ClassificationType).Distinct().ToList());
+
+        Assert.Equal([ClassificationTypeNames.NumericLiteral], colours["16"]);
+        Assert.Equal([ClassificationTypeNames.Keyword], colours["null"]);
+        Assert.Equal([ClassificationTypeNames.Keyword], colours["int"]);
+        Assert.Equal([ClassificationTypeNames.TypeParameterName], colours["Size"]);
+    }
+
+    /// <summary>Editors parse only the changed part of a file.</summary>
+    [Fact]
+    public void AFileCanBeEdited()
+    {
+        SyntaxTree tree = CSharpSyntaxTree.ParseText(Code, Language.Installed, cancellationToken: TestContext.Current.CancellationToken);
+        SourceText text = tree.GetText(TestContext.Current.CancellationToken);
+        SyntaxTree edited = tree.WithChangedText(text.Replace(Code.IndexOf("16>", System.StringComparison.Ordinal), 2, "32"));
+        Assert.True(edited.GetRoot(TestContext.Current.CancellationToken).IsEquivalentTo(CSharpSyntaxTree.ParseText(edited.ToString(), Language.Installed, cancellationToken: TestContext.Current.CancellationToken).GetRoot(TestContext.Current.CancellationToken)));
+        Assert.Empty(edited.GetDiagnostics(TestContext.Current.CancellationToken));
+    }
+
+    private static (SemanticModel Model, SyntaxNode Root) Analyze(string code)
+    {
+        CSharpCompilation compilation = Language.Compile(code);
+        SyntaxTree tree = compilation.SyntaxTrees.Single();
+        return (compilation.GetSemanticModel(tree), tree.GetRoot());
+    }
+}

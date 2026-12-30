@@ -1,0 +1,22 @@
+<Project>
+
+  <!--
+    A project that references a library with const generics uses them too: 'new Buffer<byte, 256>()'. NuGet passes the runtime
+    library on to such a project but not the analyzers, so they are added here unless the project already has them.
+  -->
+  <Import Project="..\build\ConstGenerics.targets" />
+
+  <Target Name="_ConstGenericsAddAnalyzers"
+          BeforeTargets="CoreCompile"
+          DependsOnTargets="ResolveLockFileAnalyzers"
+          Condition="'$(_ConstGenericsIsOn)' == 'true'">
+    <PropertyGroup>
+      <_ConstGenericsHasAnalyzers>@(Analyzer->AnyHaveMetadataValue('Filename', 'ConstGenerics.CompilerExtension'))</_ConstGenericsHasAnalyzers>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_ConstGenericsHasAnalyzers)' != 'true'">
+      <Analyzer Include="$(ConstGenericsRoot)analyzers\dotnet\cs\ConstGenerics.CompilerExtension.dll" />
+      <Analyzer Include="$(ConstGenericsRoot)analyzers\dotnet\cs\ConstGenerics.Editor.dll" />
+    </ItemGroup>
+  </Target>
+
+</Project>

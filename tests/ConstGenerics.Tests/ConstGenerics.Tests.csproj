@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>ConstGenerics.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" />
+  </ItemGroup>
+
+  <!-- The tests extend the compiler in their own process. This project itself is ordinary C#. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ConstGenerics\ConstGenerics.csproj" />
+    <ProjectReference Include="..\..\src\ConstGenerics.CompilerExtension\ConstGenerics.CompilerExtension.csproj" />
+    <ProjectReference Include="..\..\src\ConstGenerics.Editor\ConstGenerics.Editor.csproj" />
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <AssemblyMetadata Include="Repository" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
+  </ItemGroup>
+
+</Project>

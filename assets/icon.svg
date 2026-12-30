@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>ConstGenerics</title>
+  <!-- Type arguments: a type (the circle) and a constant (the square with a 4) between angle brackets. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0F5C5A"/>
+      <stop offset="1" stop-color="#0A2540"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+
+  <!-- The brackets -->
+  <g fill="none" stroke="#5EEAD4" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M64 72 L26 128 L64 184"/>
+    <path d="M192 72 L230 128 L192 184"/>
+  </g>
+
+  <!-- The type and the comma -->
+  <circle cx="87" cy="128" r="20" fill="#A78BFA"/>
+  <path d="M117 141 L112 158" stroke="#5EEAD4" stroke-width="9" stroke-linecap="round"/>
+
+  <!-- The constant -->
+  <rect x="130" y="94" width="66" height="68" rx="15" fill="#FBBF24"/>
+  <path d="M170 150 L170 106 L147 136 L180 136" fill="none" stroke="#0A2540" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

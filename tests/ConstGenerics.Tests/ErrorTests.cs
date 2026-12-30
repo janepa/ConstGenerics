@@ -1,0 +1,55 @@
+using System;
+using Xunit;
+
+namespace ConstGenerics.Tests;
+
+/// <summary>Mistakes with const generics are reported, in words that talk about the code as it's written.</summary>
+public sealed class ErrorTests
+{
+    [Theory]
+    // The constant doesn't fit
+    [InlineData("class A { Container<int, \"text\"> x; }", "CG0002 'Value' is a constant of type 'int', so it can't be \"text\"")]
+    [InlineData("class A { Container<string, 5> x; }", "CG0002 'Value' is a constant of type 'string', so it can't be 5")]
+    [InlineData("class A { Container<int, null> x; }", "CG0002 'Value' is a constant of type 'int', so it can't be null")]
+    [InlineData("class A { Container<int, 12.5f> x; }", "CG0002 'Value' is a constant of type 'int', so it can't be 12.5f")]
+    [InlineData("class A { Container<bool, 1> x; }", "CG0002 'Value' is a constant of type 'bool', so it can't be 1")]
+    [InlineData("class A { Container<byte, 256> x; }", "CG0002 'Value' is a constant of type 'byte', so it can't be 256")]
+    [InlineData("class A { Buffer<int, \"s\"> x; }", "CG0002 'Size' is a constant of type 'int', so it can't be \"s\"")]
+    [InlineData("class A { void M() { Tools.Twice<\"s\">(); } }", "CG0002 'N' is a constant of type 'int', so it can't be \"s\"")]
+    // A type instead of a constant, and the other way round
+    [InlineData("class A { Container<int, int> x; }", "CG0002 'Value' needs a constant of type 'int', but 'int' is a type")]
+    [InlineData("class A { List<5> x; }", "CG0002 'T' of 'List' is a type, so it can't be 5")]
+    // The type of the constant isn't known
+    [InlineData("class A<T> { Container<T, 5> x; }", "CG0002 'Value' is a constant of type 'T', so it can't be 5")]
+    [InlineData("class A<T> { Container<T, default> x; }", "CG0002 'default' needs a known type, and 'T' isn't known here")]
+    // No constant
+    [InlineData("class A { Container<int, Limits.NotConst> x; }", "CS0426 The type name 'NotConst' does not exist in the type 'Limits'")]
+    [InlineData("class A { Container<int, Limits.Missing> x; }", "CS0426 The type name 'Missing' does not exist in the type 'Limits'")]
+    [InlineData("class A { Container<int, 1 / 0> x; }", "CS0020 Division by constant zero")]
+    [InlineData("class A { Container<int, 2147483647 + 1> x; }", "CS0220 The operation overflows at compile time in checked mode")]
+    [InlineData("class A<T, int N> { Buffer<T, N + 1> x; }", "CS0150 A constant value is expected")]
+    [InlineData("class A<int N> { const int Copy = N; }", "CS0133 The expression being assigned to 'A<N>.Copy' must be constant")]
+    // Other
+    [InlineData("class A { Buffer<int> x; }", "CS0305 Using the generic type 'Buffer<T, Size>' requires 2 type arguments")]
+    [InlineData("class A { void M() { Container<int, 5> a = new Container<int, 6>(); } }", "CS0029 Cannot implicitly convert type 'Container<int, 6>' to 'Container<int, 5>'")]
+    [InlineData("class A<int N, int N> { }", "CS0692 Duplicate type parameter 'N'")]
+    [InlineData("class A<in T> { }", "CS1960 Invalid variance modifier. Only interface and delegate type parameters can be specified as variant.")]
+    public void Reports(string code, string expected) => Assert.Contains(expected, Language.Problems(Language.Compile(Language.Prelude + code)));
+
+    [Theory]
+    [InlineData("class A<int N> { public int P => N; string S => nameof(N); Type T => typeof(N); }")]
+    [InlineData("class A { int M() { const int Local = 5; return new Container<int, Local>().Get(); } }")] // no warning that Local isn't used
+    [InlineData("interface I<in T, out U> { }")]
+    [InlineData("class A { void M(int a, int b) { F(a < 4, b > (1)); } void F(bool x, bool y) { } }")]
+    [InlineData("class A { unsafe void M(int* p, List<int[]> l, Dictionary<string, (int, int?)> d) { } }")]
+    public void Accepts(string code) => Assert.Empty(Language.Problems(Language.Compile(Language.Prelude + code)));
+
+    [Fact]
+    public void ReportsAMissingRuntimeLibrary()
+    {
+        var compilation = Language.Compile("class A<int N> { public int P => N; } class B { A<5> a = new(); }");
+        compilation = compilation.RemoveReferences(System.Linq.Enumerable.Where(compilation.References, r => r.Display!.EndsWith("ConstGenerics.dll", StringComparison.Ordinal)));
+        Assert.All(Language.Problems(compilation), problem => Assert.StartsWith("CS0518 Predefined type 'ConstGenerics.End'", problem));
+        Assert.NotEmpty(Language.Problems(compilation));
+    }
+}

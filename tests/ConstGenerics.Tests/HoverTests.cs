@@ -1,0 +1,77 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using ConstGenerics.Tests.Shared;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Host.Mef;
+using Microsoft.CodeAnalysis.QuickInfo;
+using Xunit;
+
+namespace ConstGenerics.Tests;
+
+/// <summary>What editors show when the mouse is over a word: the code as it's written, and not the types that stand for constants.</summary>
+public sealed class HoverTests
+{
+    [Theory]
+    [InlineData("class $$Response<T, int Status> { }", "class Response<T, int Status>")]
+    [InlineData("class Setting<$$T, T Value> { }", "T in Setting<T, T Value>")]
+    [InlineData("class A<T, int N> where T : class { } class B { $$A<string, 5> a; }", "class A<T, int N> where T : class | T is string N is 5")]
+    [InlineData("class A<int N> { void $$M<T, char C>(A<N> a) { } }", "void A<int N>.M<T, char C>(A<int N> a)")]
+    [InlineData("class A<int N> { int P => $$N; }", "N in A<int N>")]
+    [InlineData("class A<int N> { A<$$200> a; }", "readonly struct System.Int32")] // like any other number
+    [InlineData("class A<string S> { A<$$\"text\"> a; }", "class System.String")]
+    [InlineData("class A<int N> { void M() { $$Tools.Twice<21>(); } }", "class Tools")]
+    [InlineData("class A<int N> { void M() { Tools.$$Twice<21>(); } }", "int Tools.Twice<21>()")]
+    [InlineData("class A<int N> { A<$$Max> a; const int Max = 5; }", "(constant) int A<N>.Max = 5")]
+    [InlineData("class A<int N> { A<2 * $$Max> a; const int Max = 5; }", "(constant) int A<N>.Max = 5")]
+    public async Task Shows(string code, string expected)
+    {
+        int position = code.IndexOf("$$", StringComparison.Ordinal);
+        Assert.Equal(expected, await Hover(Open(code.Remove(position, 2), Language.Prelude), position));
+    }
+
+    /// <summary>In the samples, wherever the mouse is.</summary>
+    [Fact]
+    public async Task NeverShowsTheTypesOfConstants()
+    {
+        string[] files = [.. Directory.GetFiles(Path.Combine(Repository.Folder, "samples", "ConstGenerics.Examples"), "*.cs").Select(File.ReadAllText)];
+        int shown = 0;
+        foreach (string file in files)
+        {
+            Document document = Open(file, [.. files.Where(other => other != file)]);
+            foreach (SyntaxToken token in (await document.GetSyntaxRootAsync(TestContext.Current.CancellationToken))!.DescendantTokens())
+            {
+                string text = await Hover(document, token.SpanStart);
+                Assert.DoesNotMatch(@"ConstGenerics\.(?!Examples)|\b(IConst|IDigits|TDigits|TConst|Hex|End|NullLiteral|DefaultLiteral)\b", text);
+                shown += text.Length > 0 ? 1 : 0;
+            }
+        }
+
+        Assert.True(shown > 200, $"only {shown}");
+    }
+
+    private static async Task<string> Hover(Document document, int position)
+    {
+        QuickInfoItem? info = await QuickInfoService.GetService(document)!.GetQuickInfoAsync(document, position, TestContext.Current.CancellationToken);
+        IEnumerable<string> sections = info?.Sections.Select(section => string.Join(' ', section.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))) ?? [];
+        return string.Join(" | ", sections.Where(text => text.Length > 0));
+    }
+
+    private static Document Open(string code, params string[] others)
+    {
+        var workspace = new AdhocWorkspace(MefHostServices.DefaultHost);
+        Project project = workspace.AddProject("Test", LanguageNames.CSharp)
+            .WithParseOptions(Language.Installed)
+            .WithMetadataReferences(Language.Compile("").References)
+            .WithCompilationOptions(new CSharpCompilationOptions(OutputKind.ConsoleApplication, nullableContextOptions: NullableContextOptions.Enable));
+        foreach (string other in others)
+        {
+            project = project.AddDocument($"{Guid.NewGuid()}.cs", other).Project;
+        }
+
+        return project.AddDocument("Test.cs", code);
+    }
+}

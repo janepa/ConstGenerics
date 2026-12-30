@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    What an editor needs besides the extension itself: its compiler has parsed files before it is extended, and runs in
+    several processes. A separate assembly, because it uses parts of Roslyn that the command-line compiler doesn't have.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PackageFolder>analyzers\dotnet\cs</PackageFolder>
+    <!-- RS1038: that is the reason for the separate assembly. -->
+    <NoWarn>$(NoWarn);RS1038</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ConstGenerics.CompilerExtension\ConstGenerics.CompilerExtension.csproj" Private="false" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" PrivateAssets="all" />
+    <PackageReference Include="Lib.Harmony" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

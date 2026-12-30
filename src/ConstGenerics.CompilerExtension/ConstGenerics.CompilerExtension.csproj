@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Teaches the C# compiler const generics: 'class Buffer<T, int Size>' and 'new Buffer<byte, 256>()'. It patches
+    internal methods of the compiler at run time with Harmony. In a build, ConstGenerics.StartupHook loads it before the
+    compiler reads a file. In an editor, the hook loads it early too, or else it is loaded as an analyzer.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PackageFolder>analyzers\dotnet\cs</PackageFolder>
+    <!-- RS1035: this component deliberately loads Harmony. RS1012, RS1038 and RS1041 don't fit an assembly that patches the compiler.
+         CS0436: Polyfills.cs has a type that Roslyn has too, but not for others. -->
+    <NoWarn>$(NoWarn);RS1035;RS1012;RS1038;RS1041;CS0436</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md;AnalyzerReleases.Unshipped.md" />
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <InternalsVisibleTo Include="ConstGenerics.Editor" />
+    <InternalsVisibleTo Include="ConstGenerics.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+    <!-- Compiled against Harmony's reference assembly; the implementations are embedded below. -->
+    <PackageReference Include="Lib.Harmony" PrivateAssets="all" GeneratePathProperty="true" />
+    <!-- The patches use the compiler's internal types directly, so that a change in them is an error here, in the build. -->
+    <PackageReference Include="Krafs.Publicizer" PrivateAssets="all" />
+    <Publicize Include="Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp" IncludeCompilerGeneratedMembers="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Embedded rather than shipped next to this assembly: editors copy analyzers one file at a time.
+         net8.0 runs on .NET 8 and later (compiler, Visual Studio's compiler service, VS Code);
+         net472 runs in Visual Studio's own .NET Framework process. -->
+    <EmbeddedResource Include="$(PkgLib_Harmony)\lib\net8.0\0Harmony.dll" LogicalName="Harmony.netcore.dll" />
+    <EmbeddedResource Include="$(PkgLib_Harmony)\lib\net472\0Harmony.dll" LogicalName="Harmony.netfx.dll" />
+  </ItemGroup>
+
+</Project>

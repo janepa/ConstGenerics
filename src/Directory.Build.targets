@@ -1,0 +1,30 @@
+<Project>
+  <!-- Puts each project's output where it belongs in the package: see PackageLayout in Directory.Build.props. -->
+  <ItemGroup Condition="'$(PackageFolder)' != ''">
+    <_PackageOutput Include="$(TargetPath)" />
+    <_PackageOutput Include="$(TargetDir)$(TargetName).xml" Condition="'$(GenerateDocumentationFile)' == 'true'" />
+  </ItemGroup>
+
+  <Target Name="CopyToPackageLayout" AfterTargets="Build" DependsOnTargets="_ReleasePackageFiles" Condition="'$(PackageFolder)' != ''">
+    <Copy SourceFiles="@(_PackageOutput)" DestinationFolder="$(PackageLayout)$(PackageFolder)" SkipUnchangedFiles="true" Retries="3" RetryDelayMilliseconds="300" />
+  </Target>
+
+  <!--
+    After the samples are built or opened, their compiler server and Visual Studio still use the package's files. Windows then
+    doesn't let the next build overwrite those files, but it does let it rename them. Old ones are deleted once nothing uses them.
+  -->
+  <Target Name="_ReleasePackageFiles" Condition="$([MSBuild]::IsOSPlatform('Windows'))"
+          Inputs="@(_PackageOutput)" Outputs="@(_PackageOutput->'$(PackageLayout)$(PackageFolder)\%(Filename)%(Extension)')">
+    <PropertyGroup>
+      <_OldPackageFiles>$(PackageLayout)old\</_OldPackageFiles>
+      <_OldPackageFileSuffix>.$([System.Guid]::NewGuid().ToString('N'))</_OldPackageFileSuffix>
+    </PropertyGroup>
+    <ItemGroup>
+      <_OldPackageFile Include="@(_PackageOutput->'$(PackageLayout)$(PackageFolder)\%(Filename)%(Extension)')" />
+      <_OldPackageFile Remove="@(_OldPackageFile)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+    <MakeDir Directories="$(_OldPackageFiles)" />
+    <Exec Command="del /q &quot;$(_OldPackageFiles)*&quot; >nul 2>nul" IgnoreExitCode="true" />
+    <Move SourceFiles="@(_OldPackageFile)" DestinationFiles="@(_OldPackageFile->'$(_OldPackageFiles)%(Filename)%(Extension)$(_OldPackageFileSuffix)')" />
+  </Target>
+</Project>

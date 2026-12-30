@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Uses the package as this repository builds it, without NuGet. A project outside of this repository only needs
+    <PackageReference Include="ConstGenerics" />.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>ConstGenerics.Examples</RootNamespace>
+    <ConstGenericsRoot>$(PackageLayout)</ConstGenericsRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ConstGenerics\ConstGenerics.csproj" />
+    <ProjectReference Include="..\..\src\ConstGenerics.CompilerExtension\ConstGenerics.CompilerExtension.csproj;
+                               ..\..\src\ConstGenerics.Editor\ConstGenerics.Editor.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- Only for build ordering. -->
+    <ProjectReference Include="..\..\src\ConstGenerics.StartupHook\ConstGenerics.StartupHook.csproj;
+                               ..\..\src\ConstGenerics.Compiler\ConstGenerics.Compiler.csproj;
+                               ..\..\src\ConstGenerics.BuildTasks\ConstGenerics.BuildTasks.csproj"
+                      ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
+  </ItemGroup>
+
+  <Import Project="..\..\src\ConstGenerics.Package\build\ConstGenerics.targets" />
+
+</Project>

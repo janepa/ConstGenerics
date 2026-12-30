@@ -1,0 +1,150 @@
+# Contributing
+
+Bug reports are welcome. For a bug, please add a small example that shows it, and say which version of the package, the SDK and the editor you use.
+
+**Before you start a pull request, please open an issue first**, so that we can agree on the change before you put work into it.
+
+- [Build and test](#build-and-test)
+- [Tests in Visual Studio](#tests-in-visual-studio)
+- [Projects](#projects)
+- [Where to start](#where-to-start)
+- [Try the package in another solution](#try-the-package-in-another-solution)
+- [Find out what the extension does](#find-out-what-the-extension-does)
+- [Releases](#releases)
+- [Implementation notes](#implementation-notes)
+
+## Build and test
+
+You need the .NET 11 SDK.
+
+```
+dotnet build ConstGenerics.slnx
+dotnet test --project tests/ConstGenerics.Tests
+dotnet run --project samples/ConstGenerics.Examples
+```
+
+Build before you open the solution in Visual Studio. The sample uses the package from `artifacts/package`, and without a build it isn't there yet: then the sample has errors until you build and open the solution again. After a change in the extension, restart Visual Studio, because it keeps using the old one until then.
+
+Most tests extend the compiler in their own process and compile a few lines with it, so they take milliseconds. To add one, add a line of data to `ConstantTests`, `DeclarationTests` or `ErrorTests`.
+
+`PackageTests` packs the package, and runs real builds with it: it installs, comments out and removes the package, and compares the errors with those of ordinary C#. This takes about 20 seconds.
+
+`OrdinaryCodeTests` checks that the extension changes nothing in ordinary C#: with and without the package, code must be parsed as by the original compiler. It uses the code of this repository. After a change in the parser, let it use much more:
+
+```
+$env:CONST_GENERICS_CORPUS = 'C:\repos'
+dotnet test --project tests/ConstGenerics.Tests
+```
+
+## Tests in Visual Studio
+
+These tests start the installed Visual Studio 2026, open a solution that uses a freshly packed package, and compare the Error List with the `//! error` marks in the code. They install, update, comment out and remove the package in an open solution. They also test typing, completion, tooltips, Go to Definition and the debugger. `RepositoryTests` opens and builds a copy of this repository itself.
+
+```
+dotnet test --project tests/ConstGenerics.VisualStudio.Tests
+```
+
+Visual Studio runs on a desktop that you don't see, next to any that you have open. Each test class starts its own, one for each 8 GB of memory at the same time, and four at most. They aren't part of the default build. Run them before a release, and after an update of Visual Studio. GitHub runs them every week ([visual-studio.yml](.github/workflows/visual-studio.yml)).
+
+## Projects
+
+| Folder | What it is |
+|---|---|
+| `src/ConstGenerics` | The runtime library (`net8.0`): `IConst<T>` and the types that stand for constants. |
+| `src/ConstGenerics.CompilerExtension` | The patches for the C# compiler, and the analyzer that reports CG0001 and CG0002 (`netstandard2.0`, Roslyn 5.12). Harmony is embedded in it. |
+| `src/ConstGenerics.Editor` | What only an editor needs: completion of constants, and everything that lets a running compiler service switch to const generics without showing false errors. |
+| `src/ConstGenerics.StartupHook` | Loads the extension into the compiler, its server or Visual Studio's service. |
+| `src/ConstGenerics.Compiler` | A small program that builds run instead of the compiler. It runs the real one with the startup hook. |
+| `src/ConstGenerics.BuildTasks` | The build task `ExtendEditor`. Visual Studio runs it when it loads a project. |
+| `src/ConstGenerics.Package` | Packs all of this into the NuGet package, with the MSBuild targets. |
+| `src/Shared` | Names and the log, compiled into several projects. |
+| `samples/ConstGenerics.Examples` | Examples that you can run. |
+| `tests/ConstGenerics.Tests` | See [Build and test](#build-and-test). |
+| `tests/ConstGenerics.VisualStudio.Tests` | See [Tests in Visual Studio](#tests-in-visual-studio). |
+
+Every project copies its output to `artifacts/package/<configuration>`, in the layout of the package. The samples use the package from there.
+
+## Where to start
+
+| To change | Look at |
+|---|---|
+| What can be between the `<>` | `Patches.Parser.cs` |
+| What a constant becomes, and which type it has | `Patches.Arguments.cs` and `Constants.cs` |
+| What `int N` becomes, and what `N` means in an expression | `Patches.Parameters.cs` |
+| How types are shown in errors and tooltips | `Patches.Display.cs` |
+| What the compiler's messages say | `Patches.Messages.cs` |
+| What Go to Definition, Rename and Find References see | `Patches.SemanticModel.cs` |
+| The completion list | `ConstantCompletion.cs` |
+| What Visual Studio does when the package is installed | `CompilerExtension.cs`, then `EditorSupportImplementation.cs` |
+| How the package gets into a build | `ConstGenerics.targets` in `src/ConstGenerics.Package/build` |
+
+## Try the package in another solution
+
+```
+dotnet pack src/ConstGenerics.Package -c Release -o artifacts/feed -p:Version=1.0.0-local.1
+```
+
+Add `artifacts/feed` as a package source of the other solution, and reference that version. Use a new version each time, because NuGet doesn't look at a package again that it has unpacked before.
+
+## Find out what the extension does
+
+Make the folder `%TEMP%\ConstGenerics\logs`. While it exists, each process that has the extension writes a log there: the compiler, its server, Visual Studio (`devenv`), its service (`DevHub`) and its builds (`MSBuild`). Delete the folder when you're done.
+
+## Releases
+
+Push a tag such as `v1.0.0-beta.1`. The tag is the version. [release.yml](.github/workflows/release.yml) builds, tests and packs, then waits for approval before it publishes to NuGet. Its first lines explain the one-time setup.
+
+Before a release, run the tests in Visual Studio.
+
+## Implementation notes
+
+### The syntax tree
+
+An editor, a formatter or another analyzer can meet any syntax tree, so there are no new kinds of nodes:
+
+- In `class A<T, int N>`, `N` is an ordinary type parameter, with `int` in the place of the `in` or `out` of a variant one (`VarianceKeyword`).
+- A literal as an argument is an `IdentifierNameSyntax` whose token is the literal.
+- An expression as an argument is an `ArrayTypeSyntax` without an element type, with the expression as its size.
+
+The parser first tries to read type arguments as C# does. Only if that fails, and only in a file with the symbol `CONST_GENERICS`, it looks for constants. So ordinary code is never read in another way.
+
+### The patches
+
+- They're applied all together or not at all. Before the first, `Patches.CheckMembers` looks up everything in the compiler that they use. If anything is missing, CG0001 says what.
+- The patches use internal parts of Roslyn directly. `Krafs.Publicizer` makes that possible: only for the build, it isn't in the package.
+- .NET inlines small methods, and a patch has no effect on a copy. `InlinedCopies` has the methods compiled again that could have one.
+
+### Builds
+
+The compiler must be extended before it reads the first file, and analyzers are loaded too late for that. So the package replaces the compiler with `ConstGenerics.Compiler.exe` (`CscToolExe`), which runs the real one with a startup hook. The hook also needs its own compiler server, because the usual one is shared with projects that don't have the package. The server's name depends on the package's path and version, so an update gets a new one.
+
+### Visual Studio
+
+Visual Studio checks code in a service, `DevHub.exe`, and types and completes in its own process, `devenv.exe`. Both have a compiler.
+
+1. When Visual Studio loads a project, it runs a design-time build. The task `ExtendEditor` asks the .NET runtime of the service to run the startup hook. It uses the same channel as diagnostic tools do ([ApplyStartupHook](https://github.com/dotnet/diagnostics/blob/main/documentation/design-docs/ipc-protocol.md)).
+2. `RequestGate` lets the service's requests wait while the patches are applied. Files that were already parsed are parsed again (`ServiceWorkspace`, `Reparsing`), and requests that were running start again (`RunningRequests`). So no results of the unpatched compiler reach the Error List.
+3. In `devenv.exe`, the package's completion provider and refactoring extend the compiler, because Visual Studio loads those there.
+4. If the task fails, the analyzer extends the service later. Then errors can show for a few seconds.
+
+Visual Studio skips the design-time build when nothing has changed since the last session. So the service changes the file `ConstGenerics.session.txt` in the `obj` folder when it closes, which is an input of that build.
+
+While Visual Studio loads a project, its files are there before its symbols are. `LoadingProjects` recognizes such a project by its options, and reports nothing for it.
+
+In a solution with many projects, Visual Studio can check the open file before the design-time build of its project starts. The package can't do anything before that build, so then errors show for about a second.
+
+### Removing the package
+
+A patched service stays patched until Visual Studio closes, so a project without the package has to be ordinary C# in a patched compiler as well. That's what the symbol `CONST_GENERICS` is for. The package also sets a compiler feature, `const-generics`: Visual Studio doesn't parse a file again when only a symbol changes and the file has no `#if`, but it does when a feature changes.
+
+### Harmony in an `AssemblyResolve` handler
+
+Harmony is loaded from a resource when .NET asks for it. A method that uses Harmony needs it as soon as the method is compiled, and loading an assembly runs our own `AssemblyLoad` handlers. So a handler must not use Harmony itself, but call another method that does. Otherwise it calls itself without end, and takes Visual Studio's service down.
+
+### Messages that aren't ready
+
+The compiler postpones what some messages say (`HasLazyInfo`), because finding out needs attributes that it may just be reading. A patch must not ask such a message for its code or its text. Otherwise the compiler calls itself without end, which takes Visual Studio's service down: an assembly attribute that is declared in the project itself is enough.
+
+### Files that are in use
+
+The compiler server, Visual Studio and its build processes keep the files of the package open while they run. Users don't notice, because each version has a folder of its own. But the sample uses `artifacts/package`, which each build replaces. So `src/Directory.Build.targets` renames an old file before it copies the new one, which Windows allows for files in use.
