@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace ConstGenerics;
 
-// Where Matrix<Rows + 1> can't be, because .NET has to know the type before any code runs
+// What can't work with calculated constants in base classes and constraints
 internal static partial class Patches
 {
     private static void CheckDeclaration(SourceMemberContainerTypeSymbol __instance, BindingDiagnosticBag diagnostics)
@@ -19,32 +19,39 @@ internal static partial class Patches
 
         try
         {
-            foreach (NamedTypeSymbol type in __instance.InterfacesNoUseSiteDiagnostics().Prepend(__instance.BaseTypeNoUseSiteDiagnostics))
+            if (ExtraParameters.IsEndless(__instance))
             {
-                if (Calculations.IsIn(type))
+                bag.Add(Diagnostic.Create(
+                    Diagnostics.Endless, __instance.GetFirstLocation(),
+                    $"'{__instance.ToDisplayString()}' never ends: its base types, constraints or fields use it again with other constants, and so on"));
+            }
+
+            foreach (MethodSymbol method in __instance.GetMembers().OfType<MethodSymbol>().Where(method => method.Arity > 0))
+            {
+                if (ExtraParameters.FindDifferent(method) is { } overridden)
                 {
-                    ReportCalculation(bag, FindBase(type), type, "a base class or an interface");
+                    ReportDifference(bag, method, overridden);
                 }
             }
 
-            foreach (FieldSymbol field in __instance.GetMembers().OfType<FieldSymbol>())
+            foreach (MethodSymbol method in __instance.AllInterfacesNoUseSiteDiagnostics.SelectMany(type => type.GetMembers()).OfType<MethodSymbol>().Where(method => method.Arity > 0 && !ExtraParameters.Find(method).IsEmpty))
             {
-                if (IsUnknownStruct(field.Type))
+                if (__instance.FindImplementationForInterfaceMember(method) is MethodSymbol implementation && !implementation.IsExplicitInterfaceImplementation
+                    && ReferenceEquals(implementation.ContainingType, __instance) && !ExtraParameters.CanImplement(implementation, method))
                 {
-                    ReportCalculation(bag, field.AssociatedSymbol?.GetFirstLocation() ?? field.GetFirstLocation(), field.Type, "the type of a field or an auto-property, because it's a struct");
+                    ReportDifference(bag, implementation, method);
                 }
             }
         }
         catch (Exception e) when (CompilerExtension.IsSwallowed(e))
         {
         }
-
-        Location FindBase(NamedTypeSymbol type) => __instance.DeclaringSyntaxReferences
-            .Select(reference => (reference.GetSyntax() as BaseTypeDeclarationSyntax)?.BaseList)
-            .SelectMany(list => list?.Types ?? default)
-            .FirstOrDefault(item => item.Type.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Any(name => name.Identifier.ValueText == type.Name))?
-            .GetLocation() ?? __instance.GetFirstLocation();
     }
+
+    /// <summary>In .NET, both must have the same number of type parameters, also of those that are only in the compiled code.</summary>
+    private static void ReportDifference(DiagnosticBag bag, MethodSymbol method, MethodSymbol original) => bag.Add(Diagnostic.Create(
+        Diagnostics.Unsupported, method.GetFirstLocation(),
+        $"'{method.ToDisplayString()}' can't override or implement '{original.ToDisplayString()}': with these constants, there are fewer calculations in the constraints than there"));
 
     private static void CheckCalls(CSharpCompilation compilation, BoundNode node, BindingDiagnosticBag diagnostics, MethodSymbol containingSymbol)
     {
@@ -59,35 +66,4 @@ internal static partial class Patches
         {
         }
     }
-
-    private static void CheckConstraints(SourceTypeParameterSymbol parameter, DiagnosticBag bag)
-    {
-        foreach (TypeWithAnnotations constraint in parameter.ConstraintTypesNoUseSiteDiagnostics)
-        {
-            if (Calculations.IsIn(constraint.Type))
-            {
-                ReportCalculation(bag, parameter.GetFirstLocation(), constraint.Type, "a constraint");
-            }
-        }
-    }
-
-    /// <summary>The parameters of a primary constructor that the members use are fields. C# only knows which ones after it has compiled these.</summary>
-    internal static void CheckCapturedParameters(MethodSymbol method, BindingDiagnosticBag diagnostics)
-    {
-        if (method is not SynthesizedPrimaryConstructor constructor || diagnostics.DiagnosticBag is not { } bag)
-        {
-            return;
-        }
-
-        foreach (ParameterSymbol parameter in constructor.GetCapturedParameters().Keys.Where(parameter => IsUnknownStruct(parameter.Type)))
-        {
-            ReportCalculation(bag, parameter.GetFirstLocation(), parameter.Type, "the type of a parameter that is used in the members of the type, because it's a struct");
-        }
-    }
-
-    /// <summary>A field has to be as large as the struct, so .NET must know which one it is. For a class, it's always a reference.</summary>
-    private static bool IsUnknownStruct(TypeSymbol type) => Calculations.IsIn(type) && !type.IsReferenceType;
-
-    private static void ReportCalculation(DiagnosticBag bag, Location location, TypeSymbol type, string place) =>
-        bag.Add(Diagnostic.Create(Diagnostics.Unsupported, location, $"'{type.ToDisplayString()}' has a calculated constant, so it can't be {place}"));
 }

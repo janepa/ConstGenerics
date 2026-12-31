@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using JetBrains.Metadata.Reader.API;
 using JetBrains.ReSharper.Psi;
 using JetBrains.ReSharper.Psi.CSharp;
 using JetBrains.ReSharper.Psi.CSharp.Parsing;
@@ -39,6 +40,12 @@ internal static class Calculations
         if (type.GetTypeElement() is ITypeParameter parameter)
         {
             return new Calculation.Parameter(type, parameter.ShortName, OrderOf(parameter), valueType, code);
+        }
+
+        // To compare methods, Rider replaces their type parameters with this type.
+        if (type.WithNullableAnnotation(NullableAnnotation.Unknown) is EqualitySubstitutionTypeParameterType { myTypeParameter: var compared, myIndex: var index })
+        {
+            return new Calculation.Parameter(type, compared.ShortName, $"99.{index:D3}", valueType, code);
         }
 
         if (!IsCalculation(type))

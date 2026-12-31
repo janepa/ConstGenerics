@@ -56,6 +56,27 @@ internal sealed class SampleSolution
             public Grid<Rows + 1, Columns> AddRow() => new();
             public int Join(Grid<Rows + 1, Columns> taller, int extra) => Rows + extra;
         }
+
+        public class Row<int N> { public int Length => N; public virtual string Show() => $"row {N}"; }
+        public interface ISize<int N> { int Size => N; }
+        public class Longer<int N> : Row<N + 1>, ISize<N * 2> { public Row<N + 1> Make() => new(); public virtual Longer<N> Again() => this; }
+        public struct Cells<int N> { public int First; public int Length => N; }
+        public class Holder<int N> { public Cells<N + 1> Cells; }
+        public class Table<int N> : Row<N + 5> { public class Header : Row<N + 1> { } public class Wide<T, int M> : Row<N + M> { public T? Item; public Row<M + 3> Make() => new(); public Row<M> Same() => new(); } }
+        public class Reader<T, int N> where T : Row<N + 1> { public virtual int Read(T row) => row.Length; }
+        public abstract class Any<int K> { public abstract int Read<T, int N>(T row) where T : Row<N + K>; }
+        public class Two : Any<2> { public override int Read<T, int N>(T row) => row.Length; }
+        public static class Tools { public static int Read<T, int N>(T row) where T : Row<N + 1> => row.Length; }
+        """;
+
+    /// <summary>Another one, which uses the first.</summary>
+    private const string Binary2 = /*lang=c#-test*/ """
+        using Binary;
+
+        namespace Binary2;
+
+        public class Longest<int N> : Longer<N + 1> { public Longer<N + 2> Next() => new(); }
+        public class Wider<int N> : Table<N>.Wide<string, 2> { }
         """;
 
     private static readonly string ExamplesFolder = Path.Combine(Repository.Folder, "samples", "ConstGenerics.Examples");
@@ -103,8 +124,39 @@ internal sealed class SampleSolution
                 }
             }
             """),
-        [Compiled] = (Reference + "<Reference Include=\"../Binary/bin/Debug/net11.0/Binary.dll\" />", "Compiled.cs", /*lang=c#-test*/ """
+        [Compiled] = (Reference + "<Reference Include=\"../Binary2/bin/Debug/net11.0/Binary.dll\" /><Reference Include=\"../Binary2/bin/Debug/net11.0/Binary2.dll\" />", "Compiled.cs", /*lang=c#-test*/ """
             using Binary;
+            using Binary2;
+
+            public class Mine<int N> : Longer<N * 2> { public override string Show() => "mine " + base.Show() + Make().Length; }
+            public class MyReader<T, int N> : Reader<T, N> where T : Row<N + 1> { public override int Read(T row) => base.Read(row) * 2; }
+            public class Three : Any<3> { public override int Read<T, int N>(T row) => row.Length; }
+
+            public static class Bases
+            {
+                public static Row<6> Five = new Longer<5>();
+                public static Row<9> Four = new Mine<4>();
+                public static ISize<10> Size = new Longer<5>().Again();
+                public static Row<6> Made = new Longer<5>().Make();
+                public static Row<7> Wrong = new Longer<5>(); //! error
+                public static Row<N + 1> Any<int N>() => new Longer<N>();
+                public static int Cells => new Holder<5>().Cells.Length;
+                public static Cells<6> Cell = new Holder<5>().Cells;
+                public static Row<6> Header = new Table<5>.Header();
+                public static Row<8> Wide = new Table<5>.Wide<string, 3>();
+                public static Row<6> WideMade = new Table<5>.Wide<string, 3>().Make();
+                public static Row<3> WideSame = new Table<5>.Wide<string, 3>().Same();
+                public static string? Item => new Table<5>.Wide<string, 3>().Item;
+                public static Row<9> NotWide = new Table<5>.Wide<string, 3>(); //! error
+                public static int Read => new Reader<Longer<5>, 5>().Read(new()) + new MyReader<Row<6>, 5>().Read(new());
+                public static Reader<Row<7>, 5>? WrongReader; //! error
+                public static int Methods => new Two().Read<Row<7>, 5>(new()) + new Three().Read<Row<8>, 5>(new()) + Tools.Read<Longer<5>, 5>(new());
+                public static int WrongMethod => Tools.Read<Row<7>, 5>(new()); //! error
+                public static Row<7> Longest = new Longest<5>();
+                public static Row<8> Next = new Longest<5>().Next();
+                public static Row<7> Wider = new Wider<5>();
+                public static Row<6> WrongLongest = new Longest<5>(); //! error
+            }
 
             public static class Uses
             {
@@ -234,7 +286,8 @@ internal sealed class SampleSolution
             public class Container<T, T Value> { public T Get() => Value; }
             public class Response<T, int Status> { public int Code => Status; }
             public class Matrix<int Rows, int Columns> { public Matrix<Rows + 1, Columns> AddRow() => new(); }
-            public class Grown<int N> : Response<int, N + 1>; //! error
+            public class Grown<int N> : Response<int, N + 1>;
+            public class Only<T, int N> where T : Response<int, N + 1>;
 
             public class Mistakes
             {
@@ -249,6 +302,10 @@ internal sealed class SampleSolution
                 public Container<int, 5> Other = new Container<int, 6>(); //! error
                 public Matrix<3, 2> Taller = new Matrix<2, 2>().AddRow();
                 public Matrix<4, 2> NotTaller = new Matrix<2, 2>().AddRow(); //! error
+                public Response<int, 6> Six = new Grown<5>();
+                public Response<int, 7> NotSix = new Grown<5>(); //! error
+                public Only<Grown<5>, 5>? Fits;
+                public Only<Grown<5>, 6>? FitsNot; //! error
             }
             """),
         [NoPackage] = ("", "NoPackage.cs", /*lang=c#-test*/ """
@@ -329,7 +386,10 @@ internal sealed class SampleSolution
             Directory.CreateDirectory(Path.Combine(_folder, "Binary"));
             WriteProject("Binary", Reference);
             File.WriteAllText(PathOf("Binary", "Binary.cs"), Binary);
-            Run($"build \"{PathOf("Binary", "Binary.csproj")}\"");
+            Directory.CreateDirectory(Path.Combine(_folder, "Binary2"));
+            WriteProject("Binary2", Reference + "<ProjectReference Include=\"../Binary/Binary.csproj\" />");
+            File.WriteAllText(PathOf("Binary2", "Binary2.cs"), Binary2);
+            Run($"build \"{PathOf("Binary2", "Binary2.csproj")}\"");
         }
 
         FullName = Path.Combine(_folder, "Samples.slnx");

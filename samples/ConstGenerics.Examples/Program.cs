@@ -11,6 +11,7 @@ using ConstGenerics.Examples;
     ("Response", ResponseExample.Run),
     ("Matrix", MatrixExample.Run),
     ("Quantity", QuantityExample.Run),
+    ("Packet", PacketExample.Run),
     ("Money", MoneyExample.Run),
     ("Id", IdExample.Run),
     ("Order", OrderExample.Run),

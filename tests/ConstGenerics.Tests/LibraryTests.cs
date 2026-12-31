@@ -1,7 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 
 namespace ConstGenerics.Tests;
@@ -37,6 +39,53 @@ public sealed class LibraryTests
     [InlineData(/*lang=c#-test*/ "class A { Matrix<3, 5>? x = new Matrix<3, 2>().Wide; }", "CS0029 Cannot implicitly convert type 'Matrix<3, 4>' to 'Matrix<3, 5>'")]
     [InlineData(/*lang=c#-test*/ "class A { Response<string, 500> x = new Missing(); }", "CS0029 Cannot implicitly convert type 'Missing' to 'Response<string, 500>'")]
     public void Reports(string code, string expected) => Assert.Contains(expected, Language.Problems(Language.Compile(code, null, Library)));
+
+    /// <summary>Base classes, constraints and structs with calculated constants, whose extra parameters are only in the compiled file.</summary>
+    private const string Calculated = """
+        public class Row<int N> { public int Length => N; public virtual string Show() => $"row {N}"; }
+        public interface ISize<int N> { int Size => N; }
+        public class Longer<int N> : Row<N + 1>, ISize<N * 2> { public Row<N + 1> Make() => new(); public virtual Longer<N> Again() => this; }
+        public struct Cells<int N> { public int First; public int Length => N; }
+        public class Holder<int N> { public Cells<N + 1> Cells; }
+        public class Table<int N> { public class Header : Row<N + 1> { } public class Wide<T, int M> : Row<N + M> { public string Name => typeof(T).Name; } }
+        public class Reader<T, int N> where T : Row<N + 1> { public virtual int Read(T row) => row.Length; }
+        public abstract class Any<int K> { public abstract int Read<T, int N>(T row) where T : Row<N + K>; }
+        public class Two : Any<2> { public override int Read<T, int N>(T row) => row.Length; }
+        public interface IMake<int N> { Longer<N> Make(); int Use<T, int M>(T row) where T : Row<M + N>; }
+        public class Five : IMake<5> { public virtual Longer<5> Make() => new(); public virtual int Use<T, int M>(T row) where T : Row<M + 5> => row.Length; }
+        public abstract class Maker<int N> { public abstract Row<N + 1> Make(); public abstract Longer<N> MakeLonger(); }
+        public class FiveMaker : Maker<5> { public override Row<6> Make() => new(); public override Longer<5> MakeLonger() => new(); }
+        public class Clamp<int N, string S> : Container<string, S + (N > 10 ? "!" : "?")> { }
+        public class Next<Color C> : Container<Color, C + 1> { }
+        """;
+
+    // lang=c#-test
+    [Theory]
+    [InlineData("new Longer<5>().Make().Show() + ((ISize<10>)new Longer<5>()).Size", "", "row 610")]
+    [InlineData("new Mine<4>().Show() + (new Mine<4>() is Row<9>)", "class Mine<int N> : Longer<N * 2> { public override string Show() => \"mine \" + base.Show(); }", "mine row 9True")]
+    [InlineData("new Mine<5>().Again().Length + new Mine<5>().Mark", "class Mine<int N> : Longer<N> { public string Mark => \"!\"; public override Longer<N> Again() => new Mine<N>(); }", "6!")]
+    [InlineData("new User<5>().Go()", "class User<int M> { public string Go() => new Longer<M>().Make().Show() + new Holder<M>().Cells.Length; }", "row 66")]
+    [InlineData("new Mine<5>().Sum()", "class Mine<int N> : Holder<N> { Cells<N + 1> _own; public int Sum() { Cells = _own; Cells.First = 1; return Cells.Length + Cells.First; } }", "7")]
+    [InlineData("new Table<5>.Header().Show() + new Table<5>.Wide<string, 3>().Show() + new Table<5>.Wide<string, 3>().Name", "", "row 6row 8String")]
+    [InlineData("new User<5>().Go()", "class User<int M> { public string Go() => new Table<M>.Header().Show() + new Table<M>.Wide<int, M>().Show(); }", "row 6row 10")]
+    [InlineData("new Mine().Show() + new Mine<4>().Show()", "class Mine : Table<5>.Header { } class Mine<int N> : Table<N>.Wide<int, 1> { }", "row 6row 5")]
+    [InlineData("new Reader<Longer<5>, 5>().Read(new()) + new Mine<Row<6>, 5>().Read(new())", "class Mine<T, int N> : Reader<T, N> where T : Row<N + 1> { public override int Read(T row) => base.Read(row) * 2; }", "18")]
+    [InlineData("new Two().Read<Row<7>, 5>(new()) + new Three().Read<Row<8>, 5>(new()) + new Mine<4>().Read<Row<9>, 5>(new())", "class Three : Any<3> { public override int Read<T, int N>(T row) => row.Length * 10; } class Mine<int K> : Any<K> { public override int Read<T, int N>(T row) => row.Length * 100; }", "987")]
+    [InlineData("((Any<2>)new Mine()).Read<Row<7>, 5>(new())", "class Mine : Two { public override int Read<T, int M>(T row) => base.Read<T, M>(row) + 1; }", "8")]
+    [InlineData("((IMake<5>)new Five()).Make().Length + ((IMake<5>)new Five()).Use<Row<7>, 2>(new())", "", "13")]
+    [InlineData("((IMake<5>)new Mine()).Make().Length + ((IMake<5>)new Mine()).Use<Row<7>, 2>(new())", "class Mine : Five { public override Longer<5> Make() => new(); public override int Use<T, int M>(T row) => 10; }", "16")]
+    [InlineData("((IMake<3>)new Mine<3>()).Make().Length + ((IMake<3>)new Mine<3>()).Use<Row<7>, 4>(new())", "class Mine<int N> : IMake<N> { public Longer<N> Make() => new(); public int Use<T, int M>(T row) where T : Row<M + N> => row.Length; }", "11")]
+    [InlineData("((Maker<5>)new Mine()).Make().Show() + ((Maker<5>)new Mine()).MakeLonger().Show()", "class Mine : FiveMaker { public override Row<6> Make() => new Longer<5>(); public override Longer<5> MakeLonger() => new(); }", "row 6row 6")]
+    [InlineData("new Clamp<50, \"a\">().Get() + new Clamp<5, \"b\">().Get() + new Next<Color.Red>().Get()", "", "a!b?1")]
+    public void Runs(string expression, string declarations, string expected)
+    {
+        using var output = new MemoryStream();
+        Assert.Empty(Language.Compile(Language.Prelude + Calculated).Emit(output, cancellationToken: TestContext.Current.CancellationToken).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(output.ToArray()));
+        CSharpCompilation program = Language.Compile($"{declarations} public static class Program {{ public static object? Run() => \"\" + ({expression}); }}", null, MetadataReference.CreateFromImage(output.ToArray()));
+        Assert.Empty(Language.Problems(program));
+        Assert.Equal(expected, Language.Load(program).GetType("Program")!.GetMethod("Run")!.Invoke(null, null));
+    }
 
     private static MetadataReference Compile([StringSyntax(Language.CSharp)] string code)
     {

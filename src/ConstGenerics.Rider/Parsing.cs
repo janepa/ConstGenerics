@@ -244,6 +244,16 @@ internal static partial class EnginePatches
 
     private static void ScanArgumentsFinalizer(bool __state) => _acceptConstants = __state;
 
+    /// <summary><c>$"{row is Row&lt;5&gt;}"</c>: Rider only knows the <c>}</c> outside of strings as an end of type arguments.</summary>
+    private static void ScanKindPostfix(object __instance, ref CSharpParser.ScanTypeArgumentListKind __result)
+    {
+        var parser = (CSharpParser)__instance;
+        if (__result == CSharpParser.ScanTypeArgumentListKind.PossibleTypeArgumentList && IsEnabled(parser) && Peek(parser, 0) is { } next && InterpolationEnds.Contains(next))
+        {
+            __result = CSharpParser.ScanTypeArgumentListKind.DefiniteTypeArgumentList;
+        }
+    }
+
     private static bool ScanTypePrefix(object __instance, ref TokenNodeType? lastTokenType, ref CSharpParser.ScanTypeFlags __result)
     {
         var parser = (CSharpParser)__instance;
@@ -298,6 +308,14 @@ internal static partial class EnginePatches
     [
         CSharpTokenType.INTERPOLATED_STRING_REGULAR_START, CSharpTokenType.INTERPOLATED_STRING_VERBATIM_START,
         CSharpTokenType.INTERPOLATED_STRING_RAW_SINGLE_LINE_START, CSharpTokenType.INTERPOLATED_STRING_RAW_MULTI_LINE_START,
+    ];
+
+    /// <summary>What can follow the <c>Name</c> of <c>$"a{Name}b"</c>.</summary>
+    private static readonly HashSet<TokenNodeType> InterpolationEnds =
+    [
+        CSharpTokenType.INTERPOLATED_STRING_REGULAR_MIDDLE, CSharpTokenType.INTERPOLATED_STRING_REGULAR_END, CSharpTokenType.INTERPOLATED_FORMAT_SPECIFIER_REGULAR,
+        CSharpTokenType.INTERPOLATED_STRING_VERBATIM_MIDDLE, CSharpTokenType.INTERPOLATED_STRING_VERBATIM_END, CSharpTokenType.INTERPOLATED_FORMAT_SPECIFIER_VERBATIM,
+        CSharpTokenType.INTERPOLATED_STRING_RAW_INSERT_END, CSharpTokenType.INTERPOLATED_FORMAT_SPECIFIER_RAW,
     ];
 
     private static readonly HashSet<TokenNodeType> InterpolatedEnds =

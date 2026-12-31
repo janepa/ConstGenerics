@@ -337,7 +337,8 @@ internal static partial class Patches
 
                 if (target is not null && Constants.IsConstant(argument) && Constants.ConvertTo(argument.ContainingAssembly, argument, target) is { } converted)
                 {
-                    typeArguments = typeArguments.SetItem(i, TypeWithAnnotations.Create(converted));
+                    // The modifiers can have the arguments for ExtraParameters.
+                    typeArguments = typeArguments.SetItem(i, TypeWithAnnotations.Create(converted, customModifiers: typeArguments[i].CustomModifiers));
                 }
             }
         }

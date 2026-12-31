@@ -21,6 +21,7 @@ internal sealed class BodyMover : BoundTreeToDifferentEnclosingContextRewriter
     {
         _method = _target = target;
         AddParameters(target.UnderlyingMethod, target);
+        HiddenMethod.LoadConstraints(target);
     }
 
     public override TypeMap TypeMap => _method.TypeMap;
@@ -63,7 +64,10 @@ internal sealed class BodyMover : BoundTreeToDifferentEnclosingContextRewriter
 
     public override ImmutableArray<MethodSymbol> VisitDeclaredLocalFunctions(ImmutableArray<MethodSymbol> localFunctions) => [.. localFunctions.Select(function => (MethodSymbol)_symbols[function])];
 
-    public override MethodSymbol? VisitMethodSymbol(MethodSymbol? method) => method?.MethodKind switch
+    public override MethodSymbol? VisitMethodSymbol(MethodSymbol? method) =>
+        FindMethod(method) is { } result ? result.Arity > 0 ? Emission.AddParametersOfHiddenMethod(result, TypeMap) : result : null;
+
+    private MethodSymbol? FindMethod(MethodSymbol? method) => method?.MethodKind switch
     {
         MethodKind.AnonymousFunction => (MethodSymbol)_symbols[method],
         MethodKind.LocalFunction when method.IsDefinition => (MethodSymbol)_symbols[method],
@@ -77,6 +81,7 @@ internal sealed class BodyMover : BoundTreeToDifferentEnclosingContextRewriter
         _target.Add(result.TypeMap);
         _symbols[function] = result;
         AddParameters(function, result);
+        HiddenMethod.LoadConstraints(result);
         return result;
     }
 

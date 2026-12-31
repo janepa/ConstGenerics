@@ -47,6 +47,7 @@ namespace ConstGenerics.Rider;
 /// <item>which type a constant stands for (<c>Arguments.cs</c>);</item>
 /// <item>the constraints and the value of a parameter <c>int Size</c> (<c>Parameters.cs</c>);</item>
 /// <item>calculations such as <c>Size + 1</c>, and <c>Size</c> in patterns (<c>Calculations.cs</c>, <c>Patterns.cs</c>);</item>
+/// <item>types with calculations in compiled libraries (<c>CompiledTypes.cs</c>);</item>
 /// <item>how it shows types and constants (<c>Display.cs</c>);</item>
 /// <item>the errors and warnings it shows (<c>FalseErrors.cs</c>).</item>
 /// </list>
@@ -98,7 +99,7 @@ internal static partial class EnginePatches
     /// <summary>Returns the name of a member that wasn't found, in which case nothing is patched.</summary>
     private static string? ApplyAll(Harmony harmony)
     {
-        var plan = new List<(string Name, MethodInfo? Method, string Patch)>();
+        var plan = new List<(string Name, System.Reflection.MethodBase? Method, string Patch)>();
 
         // How code is read
         Add<TreeElement>(typeof(CSharpParserGenerated), "ParseTypeParameterOfTypeDeclaration", [], nameof(TypeParameterPrefix));
@@ -111,6 +112,7 @@ internal static partial class EnginePatches
         Add<CSharpParser.ScanLocalFunctionFlags>(typeof(CSharpParser), "ScanLocalFunctionSignature", [typeof(bool)], nameof(LocalFunctionPrefix));
         Type[] scan = [typeof(TokenNodeType).MakeByRefType(), typeof(bool).MakeByRefType()];
         Add<CSharpParser.ScanTypeFlags>(typeof(CSharpParser), "ScanPossibleTypeArgumentList", scan, nameof(ScanArgumentsPrefix), nameof(ScanArgumentsFinalizer));
+        Add<CSharpParser.ScanTypeArgumentListKind>(typeof(CSharpParser), "ScanTypeArgumentList", [typeof(CSharpParser.NameOptions)], nameof(ScanKindPostfix));
         Add<CSharpParser.ScanTypeFlags>(typeof(CSharpParser), "ScanType", [typeof(TokenNodeType).MakeByRefType(), typeof(CSharpParser.NameOptions)], nameof(ScanTypePrefix));
 
         Add<IReadOnlyList<IPsiSourceFile>>(typeof(ConditionalNamesCache), "UpdateDefinedInModuleAndGetTheFilesAffected", [typeof(IPsiModule)], nameof(DefinesPrefix), nameof(DefinesPostfix));
@@ -146,8 +148,13 @@ internal static partial class EnginePatches
         // Calculations and patterns: Matrix<Rows + 1, Columns>, value is Size
         Add<IType>(typeof(JetBrains.ReSharper.Psi.Impl.Resolve.SubstitutionImpl), "ApplyToDeclaredType", [typeof(IDeclaredType)], nameof(SubstitutePostfix));
         Add<ITypeParameter>(typeof(DeclaredTypeFromReflectionTypeParameter), "GetTypeElementInternal", [typeof(ReflectionTypeParameterType)], nameof(CompiledParameterPostfix));
-        Add<ReflectionType>(typeof(ReflectionTypeBuilder), "CreateTypeParameterType", [typeof(IMetadataTypeParameterReferenceType)], nameof(UnknownParameterPrefix));
+        Add<ReflectionType>(typeof(ReflectionTypeBuilder), "CreateTypeParameterType", [typeof(IMetadataTypeParameterReferenceType)], nameof(UnknownParameterPrefix), nameof(ParameterIndexPostfix));
         Add<ReflectionType>(typeof(ReflectionTypeBuilder), "Create", [typeof(IMetadataType)], nameof(CompiledTypePrefix));
+        Add<ReflectionType>(typeof(ReflectionTypeBuilder), "CreateClassType", [typeof(IMetadataClassType)], nameof(CompiledArgumentsPrefix));
+        Add<ClrNameInternTrie.INode>(typeof(AssemblyDataCacheIntern), "AddTypeName", [typeof(string), typeof(string), typeof(IList<int>), typeof(IMetadataTypeInfo)], nameof(CompiledTypeNamePrefix));
+        Add<string>(typeof(CompiledTypeElement), "StripTypeParametersCount", [typeof(string), typeof(int), typeof(ReflectionTypeFlags).MakeByRefType()], nameof(CompiledNamePrefix));
+        AddConstructor(typeof(CompiledTypeElement), [typeof(ICompiledEntity), typeof(IReflectionBuilder), typeof(CompiledTypeElementFactory), typeof(IMetadataTypeInfo)], nameof(CompiledTypeConstructorPostfix));
+        AddConstructor(typeof(JetBrains.ReSharper.Psi.Impl.reflection2.elements.Compiled.Method), [typeof(CompiledTypeElement), typeof(IReflectionBuilder), typeof(IMetadataMethod), typeof(bool), typeof(CompiledTypeElementFactory)], nameof(CompiledMethodConstructorPostfix));
         Add<ConstantOrTypePatternKind>(typeof(ConstantOrTypePattern), "GetKind", [typeof(IResolveContext), typeof(bool?)], nameof(PatternKindPrefix));
         Add<IType>(typeof(ConstantOrTypePattern), "GetPatternType", [typeof(IResolveContext)], nameof(PatternTypePrefix));
 
@@ -195,6 +202,8 @@ internal static partial class EnginePatches
         }
 
         return null;
+
+        void AddConstructor(Type type, Type[] parameters, string patch) => plan.Add(($"{type.Name}..ctor", type.GetConstructor(Declared, parameters), patch));
 
         void Add<TReturn>(Type type, string method, Type[] parameters, params string[] patches)
         {

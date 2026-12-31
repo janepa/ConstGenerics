@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -53,9 +55,61 @@ internal static class Language
         // Editors have this assembly loaded before the compiler is extended.
         RuntimeHelpers.RunClassConstructor(typeof(Microsoft.CodeAnalysis.CSharp.Formatting.CSharpFormattingOptions).TypeHandle);
         OrdinaryCodeTests.CompileBefore();
-        if (CompilerExtension.Apply(inEditor: false) is { } reason)
+        bool likeEditor = double.TryParse(Environment.GetEnvironmentVariable("CONST_GENERICS_WARM_UP"), CultureInfo.InvariantCulture, out double seconds);
+        if (likeEditor)
+        {
+            WarmUp(TimeSpan.FromSeconds(seconds));
+        }
+
+        if (CompilerExtension.Apply(inEditor: likeEditor) is { } reason)
         {
             throw new InvalidOperationException(reason);
+        }
+    }
+
+    /// <summary>
+    /// Uses the compiler for a while, as an editor does before it's extended. .NET then compiles its methods again, and copies small ones
+    /// into those that call them. A patch doesn't reach such a copy.
+    /// </summary>
+    private static void WarmUp(TimeSpan time)
+    {
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed < time;)
+        {
+            var image = new MemoryStream();
+            Assert.True(Compile("""
+                using System.Collections.Generic;
+                public interface IRow<T> { int Read<U>(U row) where U : IRow<T>; }
+                public class Row<T> : IRow<T> { public virtual int Read<U>(U row) where U : IRow<T> => 1; public class Inner<V> where V : List<T> { public V? Value; public T? Other { get; set; } } }
+                public struct Pair<T, U> where T : struct where U : IEnumerable<T> { public T First; public U Second; }
+                """, Ordinary).Emit(image).Success);
+            Assert.True(Compile("""
+                using System.Collections.Generic; using System.Linq;
+                public class Own<A, B> : Row<B> { public override int Read<U>(U row) => row.Read(this) + new Inner<List<B>>().Value!.Count; }
+                public class Use { public Pair<int, List<int>> Pair; public object Get(Own<int, string> own) => own.Read(new Row<string>()) switch { 1 => Pair.Second.Select(x => x + 1).ToList(), var n => new Dictionary<int, string>() }; }
+                """, Ordinary, MetadataReference.CreateFromImage(image.ToArray())).Emit(new MemoryStream()).Success);
+
+            // An editor also looks at all types of the libraries, for its lists.
+            var library = MetadataReference.CreateFromImage(File.ReadAllBytes(typeof(Enumerable).Assembly.Location));
+            var compilation = CSharpCompilation.Create("Libraries", references: [library, .. References.Where(r => Path.GetFileName(r.Display) != "System.Linq.dll")]);
+            Look(((IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(library)!).GlobalNamespace);
+        }
+
+        static void Look(INamespaceOrTypeSymbol parent)
+        {
+            foreach (ISymbol member in parent.GetMembers())
+            {
+                _ = member.ToDisplayString();
+                _ = member.HasUnsupportedMetadata;
+                if (member is INamedTypeSymbol type)
+                {
+                    _ = (type.BaseType, type.AllInterfaces, type.TypeArguments, type.TypeParameters.Select(p => p.ConstraintTypes).Count());
+                }
+
+                if (member is INamespaceOrTypeSymbol inner)
+                {
+                    Look(inner);
+                }
+            }
         }
     }
 

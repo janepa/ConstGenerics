@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Xunit;
 
 namespace ConstGenerics.Tests;
@@ -44,7 +46,8 @@ public sealed class ErrorTests
     [InlineData(/*lang=c#-test*/ "class A<int N> { Buffer<int, N + 1> M() => new Buffer<int, N + 2>(); }", "CS0029 Cannot implicitly convert type 'Buffer<int, N + 2>' to 'Buffer<int, N + 1>'")]
     [InlineData(/*lang=c#-test*/ "class A<int N> { Buffer<int, N / 0>? x; }", "CG0002 'N / 0' has no value: it divides by zero, or the result is too large for its type")]
     [InlineData(/*lang=c#-test*/ "class A<int N> { Buffer<int, 10 / N> x = new(); static object M() => new A<0>(); }", "CG0002 'new A<0>()' uses '10 / 0', which has no value: it divides by zero, or the result is too large for its type")]
-    [InlineData(/*lang=c#-test*/ "class A<T, int N> : Buffer<T, N + 1> { }", "CG0006 'Buffer<T, N + 1>' has a calculated constant, so it can't be a base class or an interface")]
+    [InlineData(/*lang=c#-test*/ "class A<int N> : Buffer<int, N + 1> { } class B { Buffer<int, 7> x = new A<5>(); }", "CS0029 Cannot implicitly convert type 'A<5>' to 'Buffer<int, 7>'")]
+    [InlineData(/*lang=c#-test*/ "class A<int N> : Buffer<int, N + 1> { } class B<int N> { Buffer<int, N> M() => new A<N>(); }", "CS0029 Cannot implicitly convert type 'A<N>' to 'Buffer<int, N>'")]
     [InlineData(/*lang=c#-test*/ "class A(Buffer<int, A.Size> buffer) { public const int Size = 5; }", "CG0006 The primary constructor of 'A' can't use a constant of 'A' here. Move the constant to another class")]
     // Constraints
     [InlineData(/*lang=c#-test*/ "class R<T, int N> where T : class { } class A { R<int, 5>? x; }", "CS0452 The type 'int' must be a reference type in order to use it as parameter 'T' in the generic type or method 'R<T, N>'")]
@@ -52,7 +55,15 @@ public sealed class ErrorTests
     [InlineData(/*lang=c#-test*/ "class R<T, T V> where T : System.Numerics.INumber<T> { } class A { R<string, \"a\">? x; }", "CS0311 The type 'string' cannot be used as type parameter 'T' in the generic type or method 'R<T, V>'. There is no implicit reference conversion from 'string' to 'System.Numerics.INumber<string>'.")]
     [InlineData(/*lang=c#-test*/ "interface I<int N> { } class S<int N> : I<N> { } class R<T, int N> where T : I<N> { } class A { R<S<3>, 4>? x; }", "CS0311 The type 'S<3>' cannot be used as type parameter 'T' in the generic type or method 'R<T, N>'. There is no implicit reference conversion from 'S<3>' to 'I<4>'.")]
     [InlineData(/*lang=c#-test*/ "class S<int N> { } class A { void M<T>() where T : S<5> { } void K() => M<S<6>>(); }", "CS0311 The type 'S<6>' cannot be used as type parameter 'T' in the generic type or method 'A.M<T>()'. There is no implicit reference conversion from 'S<6>' to 'S<5>'.")]
-    [InlineData(/*lang=c#-test*/ "class A<T, int N> where T : Buffer<int, N + 1> { }", "CG0006 'Buffer<int, N + 1>' has a calculated constant, so it can't be a constraint")]
+    [InlineData(/*lang=c#-test*/ "class A<T, int N> where T : Buffer<int, N + 1> { } class B { A<Buffer<int, 7>, 5>? x; }", "CS0311 The type 'Buffer<int, 7>' cannot be used as type parameter 'T' in the generic type or method 'A<T, N>'. There is no implicit reference conversion from 'Buffer<int, 7>' to 'Buffer<int, 6>'.")]
+    [InlineData(/*lang=c#-test*/ "class A { static void M<T, int N>(T t) where T : Buffer<int, N + 1> { } void Go() => M<Buffer<int, 7>, 5>(new()); }", "CS0311 The type 'Buffer<int, 7>' cannot be used as type parameter 'T' in the generic type or method 'A.M<T, N>(T)'. There is no implicit reference conversion from 'Buffer<int, 7>' to 'Buffer<int, 6>'.")]
+    [InlineData(/*lang=c#-test*/ "class A<int N> : Buffer<int, 5 / N> { } class B { object x = new A<0>(); }", "CG0002 '5 / 0' has no value: it divides by zero, or the result is too large for its type")]
+    [InlineData(/*lang=c#-test*/ "class A<int N> : A<N - 1> { }", "CS0146 Circular base type dependency involving 'A<N - 1>' and 'A<N>'")]
+    [InlineData(/*lang=c#-test*/ "interface I<T> { } class A<int N> : I<A<N + 1>> { }", "CG0007 'A<N>' never ends: its base types, constraints or fields use it again with other constants, and so on")]
+    [InlineData(/*lang=c#-test*/ "interface I<T> { } class A<int N> : I<A<(N > 0 ? N - 1 : 0)>> { }", "CG0007 'A<N>' never ends: its base types, constraints or fields use it again with other constants, and so on")]
+    [InlineData(/*lang=c#-test*/ "class B<T> { } interface I<int K> { void M<T, int N>() where T : Buffer<int, N + K>; } class A : I<0> { public void M<T, int N>() where T : Buffer<int, N> { } }", "CG0006 'A.M<T, N>()' can't override or implement 'I<0>.M<T, N>()': with these constants, there are fewer calculations in the constraints than there")]
+    [InlineData(/*lang=c#-test*/ "abstract class I<int K> { public abstract void M<T, int N>() where T : Buffer<int, N + K>; } class A : I<0> { public override void M<T, int N>() { } }", "CG0006 'A.M<T, N>()' can't override or implement 'I<0>.M<T, N>()': with these constants, there are fewer calculations in the constraints than there")]
+    [InlineData(/*lang=c#-test*/ "ref struct A<int N> { public int M() => new Buffer<int, N + 1>().Length; }", "CG0006 The members of a ref struct, such as 'A', can't use calculated constants")]
     [InlineData(/*lang=c#-test*/ "class A<T, int N> where T : N { }", "CS0456 Type parameter 'N' has the 'struct' constraint so 'N' cannot be used as a constraint for 'T'")]
     [InlineData(/*lang=c#-test*/ "class A<T, int N> where T : Buffer<int, \"s\"> { }", "CG0002 'Size' is a constant of type 'int', so it can't be \"s\"")]
     [InlineData(/*lang=c#-test*/ "class R<T, int N> where T : notnull { } class A { R<string?, 5>? x; }", "CS8714 The type 'string?' cannot be used as type parameter 'T' in the generic type or method 'R<T, N>'. Nullability of type argument 'string?' doesn't match 'notnull' constraint.")]
@@ -76,6 +87,15 @@ public sealed class ErrorTests
     [InlineData(/*lang=c#-test*/ "class A<in T> { }", "CS1960 Invalid variance modifier. Only interface and delegate type parameters can be specified as variant.")]
     public void Reports(string code, string expected) => Assert.Contains(expected, Language.Problems(Language.Compile(Language.Prelude + code)));
 
+    /// <summary>The compiler can find either of them first.</summary>
+    [Fact]
+    public void ReportsTwoTypesThatNeverEnd()
+    {
+        string[] endless = ["CG0007 'A<N>' never ends", "CG0007 'B<N>' never ends"];
+        string[] problems = [.. Language.Problems(Language.Compile(Language.Prelude + "interface I<T> { } class A<int N> : I<B<N + 1>> { } class B<int N> : I<A<N>> { }"))];
+        Assert.Contains(problems, problem => endless.Any(problem.StartsWith));
+    }
+
     /// <summary>The compiler would crash if it went on without the error.</summary>
     [Theory]
     [InlineData("#pragma warning disable\n")]
@@ -96,9 +116,23 @@ public sealed class ErrorTests
     [InlineData("class A { unsafe void M(int* p, List<int[]> l, Dictionary<string, (int, int?)> d) { } }")]
     public void Accepts(string code) => Assert.Empty(Language.Problems(Language.Compile(Language.Prelude + code)));
 
+    /// <summary>An editor adds the libraries of a project one after another. Until this one is there, the compiler would go round in circles.</summary>
+    [Theory]
+    [InlineData("class A<T> { int M<U, int N>(U u) where U : A<(N > 5 ? 1 : 2)> => 1; }")]
+    [InlineData("class A<int N> { } class B<T, int N> where T : A<N + 1> { }")]
+    [InlineData("class A<int N> { } class B { void M() { void Local<T, int N>() where T : A<N + 1> { } } }")]
+    [InlineData("interface I<int N> { } class A<int N> : I<N + 1> { } struct S<int N> { S2<N + 1> F; } struct S2<int N> { }")]
+    public void EndsWithoutTheRuntimeLibrary([StringSyntax(Language.CSharp)] string code)
+    {
+        var compilation = Language.Compile(code);
+        compilation = compilation.RemoveReferences(compilation.References.Where(r => r.Display!.EndsWith("ConstGenerics.dll", StringComparison.Ordinal)));
+        Assert.NotEmpty(Language.Problems(compilation));
+    }
+
     [Fact]
     public void ReportsAMissingRuntimeLibrary()
     {
+        Assert.SkipWhen(CompilerExtension.InEditor, "An editor adds the libraries of a project one after another");
         var compilation = Language.Compile("class A<int N> { public int P => N; } class B { A<5> a = new(); }");
         compilation = compilation.RemoveReferences(System.Linq.Enumerable.Where(compilation.References, r => r.Display!.EndsWith("ConstGenerics.dll", StringComparison.Ordinal)));
         Assert.All(Language.Problems(compilation), problem => Assert.StartsWith("CS0518 Predefined type 'ConstGenerics.End'", problem));

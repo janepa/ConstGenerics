@@ -178,9 +178,18 @@ public class Rider : IAsyncLifetime
     internal async Task WaitForText(string project, string text)
     {
         string file = Solution.SourceFiles.Single(f => Path.GetFileName(Path.GetDirectoryName(f)) == project);
+        var shown = Stopwatch.StartNew();
         for (var total = Stopwatch.StartNew(); !_texts.Any(t => t.StartsWith(Path.GetFileName(file), StringComparison.Ordinal) && t.Contains(text, StringComparison.Ordinal)); await Task.Delay(500))
         {
             Assert.True(total.Elapsed < TimeSpan.FromMinutes(3), $"Not shown:\n{text}\nShown:\n{string.Join("\n", _texts)}");
+
+            // While Rider starts, it may leave out a file that isn't in front. It looks again when it shows it again.
+            if (shown.Elapsed > TimeSpan.FromSeconds(10))
+            {
+                await Open([file]);
+                shown.Restart();
+            }
+
             await Problems(file);
         }
     }

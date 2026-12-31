@@ -163,6 +163,15 @@ internal abstract class HiddenMethod : RewrittenMethodSymbol
         return parameter;
     }
 
+    /// <summary>In <c>where T : Row&lt;N + 1></c>, there are calculations too. C# would only ask for the constraints when there can't be more type parameters.</summary>
+    public static void LoadConstraints(MethodSymbol method)
+    {
+        foreach (TypeParameterSymbol parameter in method.TypeParameters)
+        {
+            _ = parameter.ConstraintTypesNoUseSiteDiagnostics;
+        }
+    }
+
     /// <summary>After this, there are no more type parameters.</summary>
     public void Complete()
     {
@@ -211,59 +220,9 @@ internal abstract class HiddenMethod : RewrittenMethodSymbol
 
     private TypeParameterSymbol AddParameter(Calculation calculation)
     {
-        var parameter = new TypeParameter(this, TypeParameters.Length, Constants.Make(_library, "IConst", calculation.Type));
+        var parameter = new AddedTypeParameter(this, TypeParameters.Length, "X" + (TypeParameters.Length + 1), Constants.Make(_library, "IConst", calculation.Type));
         TypeParametersField.SetValue(this, TypeParameters.Add(parameter));
         return parameter;
-    }
-
-    /// <summary><c>where X1 : struct, IConst&lt;int&gt;</c></summary>
-    private sealed class TypeParameter(HiddenMethod method, int ordinal, NamedTypeSymbol constraint) : TypeParameterSymbol
-    {
-        public override string Name => "X" + (ordinal + 1);
-
-        public override int Ordinal => ordinal;
-
-        public override TypeParameterKind TypeParameterKind => TypeParameterKind.Method;
-
-        public override Symbol ContainingSymbol => method;
-
-        public override bool HasValueTypeConstraint => true;
-
-        public override bool HasConstructorConstraint => false;
-
-        public override bool HasReferenceTypeConstraint => false;
-
-        public override bool HasNotNullConstraint => false;
-
-        public override bool HasUnmanagedTypeConstraint => false;
-
-        public override bool AllowsRefLikeType => false;
-
-        public override bool IsReferenceTypeFromConstraintTypes => false;
-
-        public override bool IsValueTypeFromConstraintTypes => false;
-
-        public override bool? ReferenceTypeConstraintIsNullable => false;
-
-        public override bool? IsNotNullable => true;
-
-        public override VarianceKind Variance => VarianceKind.None;
-
-        public override ImmutableArray<Location> Locations => [];
-
-        public override ImmutableArray<SyntaxReference> DeclaringSyntaxReferences => [];
-
-        public override void EnsureAllConstraintsAreResolved()
-        {
-        }
-
-        public override ImmutableArray<TypeWithAnnotations> GetConstraintTypes(ConsList<TypeParameterSymbol> inProgress) => [TypeWithAnnotations.Create(constraint)];
-
-        public override ImmutableArray<NamedTypeSymbol> GetInterfaces(ConsList<TypeParameterSymbol> inProgress) => [constraint];
-
-        public override NamedTypeSymbol GetEffectiveBaseClass(ConsList<TypeParameterSymbol> inProgress) => constraint.ContainingAssembly.GetSpecialType(SpecialType.System_ValueType);
-
-        public override TypeSymbol GetDeducedBaseType(ConsList<TypeParameterSymbol> inProgress) => GetEffectiveBaseClass(inProgress);
     }
 
     private sealed class Parameter(HiddenMethod method, ParameterSymbol original) : RewrittenMethodParameterSymbolBase(method, original)

@@ -19,10 +19,11 @@ using Microsoft.CodeAnalysis.PooledObjects;
 namespace ConstGenerics;
 
 // The compiled code of methods with calculated constants: see HiddenMethod and Signatures. Only a build needs this.
-internal static class Emission
+internal static partial class Emission
 {
     public static IEnumerable<Patches.Patch> GetPatches() =>
     [
+        .. GetExtraParameterPatches(),
         new(typeof(MethodCompiler), nameof(MethodCompiler.LowerBodyOrInitializer), prefix: nameof(CompileBody), from: typeof(Emission)),
         new(typeof(MethodCompiler), nameof(MethodCompiler.CompileNamedType), transpiler: nameof(AcceptUnknownConstants), from: typeof(Emission)),
         new(typeof(TypeCompilationState), nameof(TypeCompilationState.AddSynthesizedMethod), prefix: nameof(CompileAddedMethod), from: typeof(Emission)),
@@ -56,11 +57,6 @@ internal static class Emission
         ArrayBuilder<LambdaRuntimeRudeEditInfo> lambdaRuntimeRudeEditsBuilder, ArrayBuilder<EncClosureInfo> closureDebugInfoBuilder,
         ref StateMachineTypeSymbol? stateMachineTypeOpt, ref BoundStatement __result)
     {
-        if (Calculations.Exist)
-        {
-            Patches.CheckCapturedParameters(method, diagnostics);
-        }
-
         if (!Calculations.Exist || body.HasErrors || !compilationState.Emitting || !NeedsHiddenMethod(method, body))
         {
             return true;
@@ -148,7 +144,7 @@ internal static class Emission
         Add(hidden, continues ? new BoundStatementList(syntax, [code, new BoundReturnStatement(syntax, RefKind.None, null, @checked: false)]) : code);
 
         // The type of a struct isn't known to the original method. So another hidden method takes it out of an object.
-        if (Signatures.IsBoxed(Signatures.FindForReturn(method), method.RefKind) || method.Parameters.Any(p => Signatures.IsBoxed(Signatures.FindForParameter(p), p.RefKind)))
+        if (HasBoxedSignature(method))
         {
             HiddenMethod unboxing = MakeHiddenMethod(method, state, hidden);
             Add(unboxing, MakeCall(syntax, unboxing, hidden.Construct([.. unboxing.TypeParameters.Select(p => TypeWithAnnotations.Create(p))])));
@@ -204,8 +200,8 @@ internal static class Emission
         NamedTypeSymbol method = Constants.Make(library, "Method", hidden.ContainingType, Constants.Encode(library, hidden.Number), list);
         FunctionPointerTypeSymbol signature = FunctionPointerTypeSymbol.CreateFromParts(
             hidden.IsStatic ? Microsoft.Cci.CallingConvention.Default : Microsoft.Cci.CallingConvention.HasThis,
-            callingConventionModifiers: default, Erase(call.Method.ReturnTypeWithAnnotations), ByReference(call.Method.RefKind),
-            [.. call.Method.Parameters.Select(p => Erase(p.TypeWithAnnotations))], [.. call.Method.Parameters.Select(p => ByReference(p.RefKind))], compilation);
+            callingConventionModifiers: default, Erase(call.Method.ReturnTypeWithAnnotations, GetReturnInModifier(hidden)), ByReference(call.Method.RefKind),
+            [.. call.Method.Parameters.Select(p => Erase(p.TypeWithAnnotations, GetParameterInModifier(hidden.Parameters[p.Ordinal])))], [.. call.Method.Parameters.Select(p => ByReference(p.RefKind))], compilation);
 
         ILBuilder builder = __instance._builder;
         int count = call.Arguments.Length + 1;
@@ -223,7 +219,7 @@ internal static class Emission
         __instance.EmitCallCleanup(call.Syntax, useKind, signature.Signature);
         return false;
 
-        TypeWithAnnotations Erase(TypeWithAnnotations type) => Calculations.IsIn(type.Type) ? TypeWithAnnotations.Create(compilation.GetSpecialType(SpecialType.System_Object)) : type;
+        TypeWithAnnotations Erase(TypeWithAnnotations type, TypeSymbol? inModifier) => inModifier is not null || Calculations.IsIn(type.Type) ? TypeWithAnnotations.Create(compilation.GetSpecialType(SpecialType.System_Object)) : type;
 
         static RefKind ByReference(RefKind kind) => kind == RefKind.None ? kind : RefKind.Ref;
     }
@@ -246,7 +242,7 @@ internal static class Emission
     /// <summary>In a debug build, C# puts the result into a local variable first. Its type isn't known here.</summary>
     private static bool ReturnDirectly(CodeGenerator __instance, ref bool __result)
     {
-        if (!Calculations.IsIn(__instance._method.ReturnType) || __instance._method is HiddenMethod)
+        if (__instance._method is HiddenMethod || Signatures.FindForReturn(__instance._method) is null && !Calculations.IsIn(__instance._method.ReturnType))
         {
             return true;
         }
@@ -280,14 +276,15 @@ internal static class Emission
 
     private static void WriteParameterType(ParameterSymbol __instance, EmitContext context, ref Microsoft.Cci.ITypeReference __result)
     {
-        TypeSymbol? real = __instance.ContainingSymbol is HiddenMethod { Target: not null } unboxing
-            ? __instance.RefKind == RefKind.None && Signatures.FindForParameter(unboxing.UnderlyingMethod.Parameters[__instance.Ordinal]) is not null ? __instance.Type : null
-            : Signatures.FindForParameter(__instance);
-        if (real is not null)
+        if (GetParameterInModifier(__instance) is { } real)
         {
             __result = Signatures.Write(context, real);
         }
     }
+
+    private static TypeSymbol? GetParameterInModifier(ParameterSymbol parameter) => parameter.ContainingSymbol is HiddenMethod { Target: not null } unboxing
+        ? parameter.RefKind == RefKind.None && Signatures.FindForParameter(unboxing.UnderlyingMethod.Parameters[parameter.Ordinal]) is not null ? parameter.Type : null
+        : Signatures.FindForParameter(parameter);
 
     /// <summary>The parameters of a method in a generic type or another project.</summary>
     private static void WriteOtherParameterType(ParameterTypeInformation __instance, EmitContext context, ref Microsoft.Cci.ITypeReference __result) =>
@@ -355,10 +352,10 @@ internal static class Emission
     /// </summary>
     private static void CompareWithInterface(MemberSignatureComparer __instance, Symbol member1, Symbol member2, ref bool __result)
     {
-        if (__result && Calculations.Exist && member1 is MethodSymbol implementation && member2 is MethodSymbol interfaceMethod
+        if (__result && member1 is MethodSymbol implementation && member2 is MethodSymbol interfaceMethod
             && (ReferenceEquals(__instance, MemberSignatureComparer.RuntimeImplicitImplementationComparer) || ReferenceEquals(__instance, MemberSignatureComparer.RuntimeExplicitImplementationSignatureComparer)))
         {
-            __result = Signatures.AreSame(implementation, interfaceMethod);
+            __result = Signatures.AreSame(implementation, interfaceMethod) && ExtraParameters.AreSame(implementation, interfaceMethod);
         }
     }
 
@@ -373,10 +370,19 @@ internal static class Emission
             return false;
         }
 
+        // A struct is an object in the signature, and only hidden methods convert it.
+        if (HasBoxedSignature(method))
+        {
+            return true;
+        }
+
         var finder = new CalculationFinder();
         finder.Visit(body);
         return finder.Found;
     }
+
+    private static bool HasBoxedSignature(MethodSymbol method) =>
+        Signatures.IsBoxed(Signatures.FindForReturn(method), method.RefKind) || method.Parameters.Any(p => Signatures.IsBoxed(Signatures.FindForParameter(p), p.RefKind));
 
     private sealed class CalculationFinder : BoundTreeWalkerWithStackGuardWithoutRecursionOnTheLeftOfBinaryOperator
     {
@@ -409,9 +415,19 @@ internal static class Emission
             return Found ? null : base.Visit(node);
         }
 
-        private static bool IsInSignature(MethodSymbol method) => Calculations.IsIn(method.ReturnType) || method.Parameters.Any(p => Calculations.IsIn(p.Type));
+        private static bool IsInSignature(MethodSymbol method) =>
+            Calculations.IsIn(method.ReturnType) || method.Parameters.Any(p => Calculations.IsIn(p.Type)) || method.TypeParameters.Any(p => p.ConstraintTypesNoUseSiteDiagnostics.Any(c => Calculations.IsIn(c.Type)));
 
-        private static bool IsIn(MethodSymbol method) => Calculations.IsIn(method.ContainingType) || method.TypeArgumentsWithAnnotations.Any(a => Calculations.IsIn(a.Type));
+        private static bool IsIn(MethodSymbol method)
+        {
+            // An extension member is compiled as a static method of the class around it.
+            if (method.IsExtensionBlockMember() && method.OriginalDefinition.TryGetCorrespondingExtensionImplementationMethod() is { } implementation)
+            {
+                method = implementation.AsMember(method.ContainingType.ContainingType).ConstructIfGeneric(method.ContainingType.TypeArgumentsWithAnnotationsNoUseSiteDiagnostics.Concat(method.TypeArgumentsWithAnnotations));
+            }
+
+            return Calculations.IsIn(method.ContainingType) || method.Arity > 0 && (method.TypeArgumentsWithAnnotations.Any(a => Calculations.IsIn(a.Type)) || ExtraParameters.HasUnknown(method));
+        }
     }
 
     private sealed class StructConverter(CSharpCompilation compilation, MethodSymbol method, BindingDiagnosticBag diagnostics) : BoundTreeRewriterWithStackGuardWithoutRecursionOnTheLeftOfBinaryOperator

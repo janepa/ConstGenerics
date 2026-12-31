@@ -138,6 +138,11 @@ internal sealed class Recursion
             argument.Type.VisitType((type, _, _) => Look(type), 0);
         }
 
+        if (symbol is MethodSymbol { Arity: > 0 } method)
+        {
+            _ = ExtraParameters.FindArguments(method).Any(Look);
+        }
+
         return found;
 
         bool Look(TypeSymbol type)
@@ -145,6 +150,12 @@ internal sealed class Recursion
             if (found is null && Calculations.IsCalculation(type) && Calculations.Read(type, Calculations.TypeOf(type)) is { IsImpossible: true } calculation)
             {
                 found = calculation.ToString();
+            }
+
+            // new A<0>() if its base class is B<10 / N>
+            if (found is null && type is NamedTypeSymbol { IsUnboundGenericType: false } named)
+            {
+                _ = ExtraParameters.FindArguments(named).Any(Look);
             }
 
             return found is not null;

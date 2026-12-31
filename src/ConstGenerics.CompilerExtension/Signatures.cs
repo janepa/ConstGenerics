@@ -87,12 +87,12 @@ internal static class Signatures
     public static TypeSymbol Simplify(TypeSymbol type)
     {
         Calculations.Exist = true;
-        return TypeMap.Empty.SubstituteType(type).Type;
+        return Kept.Restore(TypeMap.Empty.SubstituteType(type).Type);
     }
 
     private static TypeSymbol? Find(MethodSymbol? method, int parameter)
     {
-        if (!Calculations.Exist || method is null)
+        if (method is null || !Calculations.Exist)
         {
             return null;
         }
@@ -121,7 +121,7 @@ internal static class Signatures
         {
             TypeSymbol? expected = Find(interfaceMethod, i) is { } original ? Replace(original, interfaceMethod, implementation.OriginalDefinition) : null;
             TypeSymbol? actual = Find(implementation, i) is { } own ? Replace(own, implementation, implementation.OriginalDefinition) : null;
-            if (!(expected is null ? actual is null : actual is not null && TypeSymbol.Equals(expected, actual, TypeCompareKind.AllIgnoreOptions)))
+            if (!(expected is null ? actual is null : actual is not null && TypeSymbol.Equals(expected, actual, TypeCompareKind.AllIgnoreOptions & ~TypeCompareKind.IgnoreCustomModifiersAndArraySizesAndLowerBounds)))
             {
                 return false;
             }
@@ -131,11 +131,12 @@ internal static class Signatures
     }
 
     /// <summary>The same type for the type arguments with which <paramref name="user"/> sees that method.</summary>
-    private static TypeSymbol Replace(TypeSymbol type, MethodSymbol method, MethodSymbol user)
+    public static TypeSymbol Replace(TypeSymbol type, MethodSymbol method, MethodSymbol user)
     {
         s_keepsCalculations = true;
         try
         {
+            type = Kept.Keep(type);
             if (method.ContainingType.TypeSubstitution is { } map)
             {
                 type = map.SubstituteType(type).Type;

@@ -7,6 +7,20 @@ namespace ConstGenerics.Tests.Combinations;
 public sealed class PatternTests : CombinationTests
 {
     [Fact]
+    public Task TypeInInterpolatedString() => Returns("True False, True, True, True ", """"
+        class Row<int N> { }
+
+        static class P
+        {
+            public static object? Run()
+            {
+                object row = new Row<5>();
+                return $"{row is Row<5>} {row is Row<6>}, " + $@"{row is Row<4 + 1>}, " + $"""{row is Row<5>}, """ + $"{row is Row<5>,-5}";
+            }
+        }
+        """");
+
+    [Fact]
     public Task CaseWithAParameter() => Returns("n zero other", """
         class A<int N>
         {

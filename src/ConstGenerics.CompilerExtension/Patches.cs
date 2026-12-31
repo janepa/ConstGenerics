@@ -20,6 +20,7 @@ namespace ConstGenerics;
 /// <item><c>Patches.Parser.cs</c>: <c>int N</c> between the <c>&lt;&gt;</c> of a declaration, and constants between those of a use;</item>
 /// <item><c>Patches.Parameters.cs</c>: <c>int N</c> is a type parameter with a constraint, and using it reads its value;</item>
 /// <item><c>Patches.Arguments.cs</c>: a constant becomes a type that stands for it, converted to the parameter's type;</item>
+/// <item><c>Patches.ExtraParameters.cs</c>: calculated constants in the base classes and constraints of compiled libraries;</item>
 /// <item><c>Patches.Messages.cs</c>: errors that talk about constants, not about those types;</item>
 /// <item><c>Patches.Display.cs</c>: how types are shown;</item>
 /// <item><c>Patches.SemanticModel.cs</c>: what editors find out about the code;</item>
@@ -38,9 +39,9 @@ internal static partial class Patches
     public static void Apply()
     {
         // Finds all methods before it patches the first one.
-        List<Patch> binder = [.. ParameterPatches(), .. ArgumentPatches(), .. ConstantPatches(), .. PatternPatches(), .. SignaturePatches(), .. MessagePatches(), .. DisplayPatches(), .. EditorPatches(), .. FindEmissionPatches()], parser = [.. ParserPatches()];
+        List<Patch> binder = [.. ParameterPatches(), .. ArgumentPatches(), .. ConstantPatches(), .. PatternPatches(), .. SignaturePatches(), .. ExtraParameterPatches(), .. MessagePatches(), .. DisplayPatches(), .. EditorPatches(), .. FindEmissionPatches()], parser = [.. ParserPatches()];
 
-        CheckMembers(typeof(Patches), typeof(Constants), typeof(Calculations), typeof(Signatures), typeof(Recursion), typeof(MatchProperty), typeof(LoadingProjects), typeof(MissingLibrary), typeof(StaleFiles));
+        CheckMembers(typeof(Patches), typeof(Constants), typeof(Calculations), typeof(Signatures), typeof(ExtraParameters), typeof(CompiledParameters), typeof(Kept), typeof(Recursion), typeof(MatchProperty), typeof(LoadingProjects), typeof(MissingLibrary), typeof(StaleFiles));
         Completed.TypeOf(typeof(MatchProperty));
         BoundNodes.Check();
         var harmony = new Harmony(HarmonyId);
@@ -144,6 +145,19 @@ internal static partial class Patches
         new(typeof(PEEventSymbol), nameof(PEEventSymbol.DoSignaturesMatch), prefix: nameof(CompareEventType)),
         new(typeof(NullableTypeDecoder), nameof(NullableTypeDecoder.TransformType), prefix: nameof(ReadFieldType), overload: m => m.GetParameters().Length == 5),
         new(typeof(PEFieldSymbol), nameof(PEFieldSymbol.GetConstantValue), prefix: nameof(ReadFieldValue)),
+    ];
+
+    private static IEnumerable<Patch> ExtraParameterPatches() =>
+    [
+        new(typeof(PENamedTypeSymbol), nameof(PENamedTypeSymbol.Create), postfix: nameof(LoadTypeParameters), overload: m => m.GetParameters()[1].ParameterType == typeof(PENamespaceSymbol)),
+        new(typeof(PENamedTypeSymbol), nameof(PENamedTypeSymbol.Create), postfix: nameof(LoadTypeParameters), overload: m => m.GetParameters()[1].ParameterType == typeof(PENamedTypeSymbol)),
+        new(typeof(PENamedTypeSymbol), nameof(PENamedTypeSymbol.GetGenericInfo), postfix: nameof(CountTypeParameters)),
+        new(typeof(PENamedTypeSymbol.PENamedTypeSymbolGeneric), nameof(PENamedTypeSymbol.PENamedTypeSymbolGeneric.MatchesContainingTypeParameters), prefix: nameof(AcceptTypeParameters)),
+        new(typeof(PEMethodSymbol), nameof(PEMethodSymbol.LoadTypeParameters), postfix: nameof(LoadMethodParameters)),
+        new(typeof(PEMethodSymbol), "get_Arity", postfix: nameof(CountMethodParameters)),
+        new(typeof(MetadataDecoder), nameof(MetadataDecoder.GetGenericTypeParamSymbol), prefix: nameof(FindTypeParameter)),
+        new(typeof(MetadataDecoder), nameof(MetadataDecoder.GetGenericMethodTypeParamSymbol), prefix: nameof(FindMethodParameter)),
+        new(typeof(SymbolFactory), nameof(SymbolFactory.SubstituteTypeParameters), prefix: nameof(LeaveOutExtraArguments), postfix: nameof(KeepExtraArguments)),
     ];
 
     private static IEnumerable<Patch> ConstantPatches() =>

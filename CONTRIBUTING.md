@@ -131,6 +131,7 @@ Every project copies its output to `artifacts/package/<configuration>`, in the l
 | `case N:`, patterns and `const int Next = N + 1;` | `Patches.Patterns.cs` and `Patches.Constants.cs` |
 | Where a calculation can't be used (CG0006) | `Patches.Checks.cs` |
 | When a recursion counts as endless (CG0007) | `Recursion.cs` |
+| Calculations in base classes, interfaces, constraints and structs | `ExtraParameters.cs`, `Emission.ExtraParameters.cs` and `Patches.ExtraParameters.cs` |
 | How types are shown in errors and tooltips | `Patches.Display.cs` |
 | What the compiler's messages say | `Patches.Messages.cs` |
 | What Go to Definition, Rename and Find References see | `Patches.SemanticModel.cs` |
@@ -174,8 +175,9 @@ The parser first tries to read type arguments as C# does. Only if that fails, an
 
 - They're applied all together or not at all. Before the first, `Patches.CheckMembers` looks up everything in the compiler that they use. If anything is missing, CG0001 says what.
 - The patches use internal parts of Roslyn directly. `Krafs.Publicizer` makes that possible: only for the build, it isn't in the package.
-- The compiler in VS Code is newer than the one in the SDK, and some of its members have changed. `Completed` and `BoundNodes` make up for the differences. To test with it, copy the output of the unit tests, delete `ConstGenerics.Tests.deps.json` in the copy, and replace the `Microsoft.CodeAnalysis` files with those from the folder `.roslyn` of the C# extension.
-- .NET inlines small methods, and a patch has no effect on a copy. `InlinedCopies` has the methods compiled again that could have one.
+- The compiler in VS Code is newer than the one in the SDK, and some of its members have changed. `Completed` and `BoundNodes` make up for the differences. To test with it, copy the output of the unit tests, delete `ConstGenerics.Tests.deps.json` in the copy, and replace the `Microsoft.CodeAnalysis` files with those from the folder `.roslyn` of the C# extension. It also needs `System.IO.Hashing`, `System.Composition*` and `Microsoft.DiaSymReader` from there. Leave out `PackageTests`, which build this repository.
+- Rider has its own build of Roslyn too, in `lib/ReSharperHost/NetCore`. Some helpers are missing there, such as Roslyn's own `SequenceEqual`, which the compiler prefers to that of LINQ in some places. If one is used, CG0005 no longer appears in Rider, and `InstallationTests` fails. The unit tests run with it in the same way.
+- .NET inlines small methods, and a patch has no effect on a copy. `InlinedCopies` has the methods compiled again that could have one. It can't find the callers of virtual methods, so don't patch small ones: `LoadTypeParameters` had no effect in Visual Studio when it was a patch of the property `TypeParameters`. If `CONST_GENERICS_WARM_UP` is set, to 25 for example, the unit tests use the compiler for that many seconds before it's extended, like an editor.
 
 ### Calculations
 
@@ -185,7 +187,15 @@ The parser first tries to read type arguments as C# does. Only if that fails, an
 
 - A method that uses a calculated type is split (`BodyMover`). Its body moves to a hidden generic method, with a type parameter for each calculation. The original calculates the constants when it's called for the first time, and makes a delegate for the hidden method with them (`Method.cs` in the runtime library).
 - In a signature or a field, the calculated type is `object`, and a custom modifier has the real one (`Signatures.cs`). The compiler reads it from there when another project uses the library. Rider does too (`CompiledTypePrefix`), but it reads modifiers without the type parameters around them, so `CompiledParameterPostfix` finds them. The project `Compiled` in the test solution uses such a library.
-- A base class can't be `object`, and the size of a struct must be known. That's why CG0006 exists.
+- A base class can't be `object`, and the size of a struct must be known. So a type with a calculation there has an extra type parameter for it, which only exists in the compiled code: `class Longer<int N> : Row<N + 1>` is written as `class Longer<N, X> : Row<X>`, and `Longer<5>` as `Longer<5, 6>`.
+
+### Extra type parameters
+
+- `ExtraParameters.cs` finds the calculations: those in base classes, interfaces, constraints and the fields of structs, and those that the types there need themselves. Each belongs to the innermost type or method whose parameters it uses. Their order is alphabetical, or that of the method that's overridden or implemented, because .NET compares them by position.
+- `Emission.ExtraParameters.cs` writes them. The name of the type stays `` Longer`1 ``, and that of the parameter is `<N + 1>`, which C# can't have. Its constraint `IConst<int>` has the calculation in a modifier.
+- `Patches.ExtraParameters.cs` hides them again when the compiler reads a library. The plugin does the same in `CompiledTypes.cs`.
+- In a hidden method, `Longer<N + 1>` needs type parameters of that method for its extra arguments too. Until the code is written, they're in the modifiers of the last type argument (`ExtraParameters.Mark`).
+- A calculation that has an extra parameter is an ordinary type for .NET. So it needs neither a hidden method nor an `object`.
 
 ### Endless recursion
 

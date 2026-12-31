@@ -28,11 +28,18 @@ public sealed class RandomProgramTests
     /// <summary>With const generics, a program does the same as the ordinary one with a class for each set of constants.</summary>
     [Theory]
     [MemberData(nameof(Firsts))]
-    public void DoTheSameAsOrdinaryPrograms(int first) => Assert.All(Enumerable.Range(first, PerTest), number =>
+    public void DoTheSameAsOrdinaryPrograms(int first) => ForAll(Enumerable.Range(first, PerTest), number =>
     {
         var program = new RandomProgram(number);
         Assert.Equal(Language.RunProgram(program.Ordinary, Language.Ordinary), Language.RunProgram(program.ConstGenerics, Language.Installed));
     });
+
+    /// <summary>Tries several programs at the same time, and says the numbers of all that fail.</summary>
+    private static void ForAll(IEnumerable<int> numbers, Action<int> test) => Assert.Empty(numbers.AsParallel().AsOrdered().Select(number =>
+    {
+        Exception? error = Record.Exception(() => test(number));
+        return error is null ? null : $"Program {number}: {error.InnerException ?? error}";
+    }).OfType<string>());
 
     /// <summary>
     /// An editor parses only what has changed, and mostly sees code that isn't complete. No text may get lost, valid code
@@ -40,7 +47,7 @@ public sealed class RandomProgramTests
     /// </summary>
     [Theory]
     [MemberData(nameof(Firsts))]
-    public void CanBeEdited(int first) => Assert.All(Enumerable.Range(first, PerTest).Where(number => number % 5 == 0), number =>
+    public void CanBeEdited(int first) => ForAll(Enumerable.Range(first, PerTest).Where(number => number % 5 == 0), number =>
     {
         string[] pieces = ["<", ">", ",", "(", ")", "int N", "5", "-", "*", "\"", "default", "?", "&", "<<", "[", "{", ";", "K.Five", "$\"{", "checked(", " ", "\n", "/*", "<5>", "::", "[X]"];
         var random = new Random(number);

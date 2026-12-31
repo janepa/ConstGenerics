@@ -13,14 +13,35 @@ namespace ConstGenerics;
 /// </summary>
 internal static class Calculations
 {
-    /// <summary>Whether there have been any in this process. If not, there is no need to look for them.</summary>
+    /// <summary>Whether there can be any in this process, because there have been const generics. If not, there is no need to look for them.</summary>
     public static bool Exist { get; set; }
 
     public static bool IsCalculation(TypeSymbol? type) =>
         Exist && type is NamedTypeSymbol { Name: "Binary" or "Cast" or "Choice", Arity: 3 or 4 or 5 } named && Constants.IsInLibrary(named);
 
-    /// <summary>Whether a type is or has one, such as <c>List&lt;Matrix&lt;Rows + 1, Columns&gt;&gt;</c>.</summary>
-    public static bool IsIn(TypeSymbol? type) => Exist && type?.VisitType(static (part, _, _) => IsCalculation(part), 0) is not null;
+    /// <summary>
+    /// Whether a type is or has one that .NET doesn't know, such as <c>List&lt;Matrix&lt;Rows + 1, Columns&gt;&gt;</c>. It knows those
+    /// with an extra parameter: see <see cref="ExtraParameters"/>.
+    /// </summary>
+    public static bool IsIn(TypeSymbol? type) => Exist && Any(type, ExtraParameters.IsUnknown);
+
+    /// <summary>Whether a type or one in it is what is asked for. This doesn't look into calculations.</summary>
+    public static bool Any(TypeSymbol? type, Func<TypeSymbol, bool> isMatch)
+    {
+        if (type is null || isMatch(type))
+        {
+            return type is not null;
+        }
+
+        return type switch
+        {
+            NamedTypeSymbol named when !IsCalculation(named) => Any(named.ContainingType, isMatch) || named.TypeArgumentsWithAnnotationsNoUseSiteDiagnostics.Any(argument => Any(argument.Type, isMatch)),
+            ArrayTypeSymbol array => Any(array.ElementType, isMatch),
+            PointerTypeSymbol pointer => Any(pointer.PointedAtType, isMatch),
+            FunctionPointerTypeSymbol { Signature: var signature } => Any(signature.ReturnType, isMatch) || signature.Parameters.Any(parameter => Any(parameter.Type, isMatch)),
+            _ => false,
+        };
+    }
 
     /// <summary>The type of the result, such as <c>int</c>.</summary>
     public static TypeSymbol TypeOf(TypeSymbol calculation) => Arguments(calculation)[calculation.Name == "Choice" ? 0 : 1];

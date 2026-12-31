@@ -261,6 +261,24 @@ public class Grid<int Rows, int Columns>
 }
 ```
 
+Calculations also work in base classes, interfaces, constraints and the fields of structs:
+
+```csharp
+public class Text<int MaxLength>
+{
+    public int Max => MaxLength;
+}
+
+public class QuotedText<int MaxLength> : Text<MaxLength + 2>;       // two more, for the quotes
+
+public class Column<T, int Size> where T : Text<Size - 1>           // the first byte has the length
+{
+    public string Definition(T text) => $"VARCHAR({text.Max})";
+}
+```
+
+So `QuotedText<10>` is a `Text<12>`, and fits a `Column<QuotedText<10>, 13>`.
+
 You can use the same operators as in other arguments, also with `string`, `bool` and enums. The compiler simplifies calculations with integers, so `Rows + 1 + 1`, `2 + Rows` and `Rows + 2` are the same type.
 
 A type or method can use itself with another constant. This is calculated while the program compiles or runs, one step at a time:
@@ -301,10 +319,13 @@ A library can have const generics in its public types. A project that uses such 
 
 Without the package, other code sees the types that stand for the constants (see [How it works](#how-it-works)). So do reflection, stack traces and `typeof(…).Name`. A calculated type in a signature, such as the `Matrix<Rows + 1, Columns>` of `AddRow()`, is an `object` for them.
 
+A type or method with a calculated constant in a base class, an interface, a constraint or the field of a struct has one more type parameter for each such calculation in the compiled code: `QuotedText<int MaxLength> : Text<MaxLength + 2>` becomes `QuotedText<MaxLength, X> : Text<X>`. C# with the package never shows it, but reflection does. So `typeof(QuotedText<>).MakeGenericType(…)` needs two types, and a dependency injection container can't make a `QuotedText<>` that's registered as an open generic type. `QuotedText<10>` works as usual. If you add, change or remove such a calculation in a library, rebuild the projects that use it.
+
 ## Limitations
 
 - `[Attribute(N)]` doesn't compile, because .NET stores the value of an attribute only once for all constants. For the same reason, `const decimal Copy = N;` doesn't compile. All other types do.
-- A calculation such as `Rows + 1` can't be in a base class, an interface or a constraint, and a field can't have the type of a struct with one. The error is CG0006. Fields of classes are fine. The members of a `ref struct` can't use calculations either.
+- The members of a `ref struct` can't use calculations such as `Rows + 1`, unless the struct also has the same one in an interface, a constraint or a field. The error is CG0006.
+- A type can't be its own base class with another constant, as always in C#: `class Down<int N> : Down<N - 1>`. It also can't need itself with ever other constants in an interface, a constraint or a field of a struct: `class Step<int N> : INext<Step<N + 1>>` is error CG0007.
 - C# infers `N` from a `Matrix<N, 2>`, but not from a `Matrix<N + 1, 2>`. Write the constant there: `Shrink<2>(matrix)`.
 - C# can't know that `case N:` and `case 5:` are the same for `N` = 5. The first one that fits counts.
 - The first use of a calculated type takes longer, because the program looks up the type when it runs. It hasn't been tested with Native AOT.
@@ -322,7 +343,7 @@ Without the package, other code sees the types that stand for the constants (see
 | CG0004 | Error | The package didn't find the C# compiler of the .NET SDK, so it can't start it. The message shows where it looked |
 | CG0005 | Error | Only in Rider: its [plugin](#jetbrains-rider) doesn't run yet. The message says what to do, usually to restart Rider and accept the plugin |
 | CG0006 | Error | A [calculated constant](#calculations-with-parameters) such as `Rows + 1` can't be used here. The message says why. See [Limitations](#limitations) |
-| CG0007 | Error | A [recursion](#calculations-with-parameters) never ends: `'Sum<-1>()' never ends`. Add a condition that ends it, or start with another constant. Rider only shows this when you build |
+| CG0007 | Error | A [recursion](#calculations-with-parameters) never ends: `'Sum<-1>()' never ends`. Add a condition that ends it, or start with another constant. A type whose [base types, constraints or fields](#limitations) never end has this error too. Rider only shows this when you build |
 
 ## Settings
 

@@ -27,31 +27,6 @@ public sealed class WrongConstantError(ITypeUsage argument, string message) : IH
     public DocumentRange CalculateRange() => argument.GetDocumentRange();
 }
 
-/// <summary>CG0006: a calculation in a base class or in a constraint, with the text of the compiler extension (<c>Patches.Checks.cs</c>).</summary>
-[ElementProblemAnalyzer(Instantiation.DemandAnyThreadSafe, typeof(IExtendsList), typeof(ITypeConstraint), HighlightingTypes = [typeof(WrongConstantError)])]
-public sealed class WrongCalculations : ElementProblemAnalyzer<ICSharpTreeNode>
-{
-    protected override void Run(ICSharpTreeNode element, ElementProblemAnalyzerData data, IHighlightingConsumer consumer)
-    {
-        (IEnumerable<ITypeUsage> types, string place) = element switch
-        {
-            IExtendsList list => (list.ExtendedTypes.Select(type => type.TypeUsage), "a base class or an interface"),
-            ITypeConstraint constraint => ([constraint.TypeUsage], "a constraint"),
-            _ => ([], ""),
-        };
-        foreach (ITypeUsage type in types)
-        {
-            if (type is not null && IsCalculated(CSharpTypeFactory.CreateType(type)))
-            {
-                consumer.AddHighlighting(new WrongConstantError(type, $"'{ConstantText.Show(CSharpTypeFactory.CreateType(type))}' has a calculated constant, so it can't be {place}"));
-            }
-        }
-    }
-
-    private static bool IsCalculated(IType type) =>
-        Calculations.IsCalculation(type) || type is IDeclaredType declared && declared.GetSubstitution() is var substitution && substitution.Domain.Any(parameter => IsCalculated(substitution[parameter]));
-}
-
 /// <summary>Finds the arguments that don't fit. Rider's own errors about them would talk about the types of the runtime library.</summary>
 [ElementProblemAnalyzer(Instantiation.DemandAnyThreadSafe, typeof(ITypeArgumentList), HighlightingTypes = [typeof(WrongConstantError)])]
 public sealed class WrongConstants : ElementProblemAnalyzer<ITypeArgumentList>

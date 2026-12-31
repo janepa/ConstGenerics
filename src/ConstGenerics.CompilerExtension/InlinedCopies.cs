@@ -6,6 +6,7 @@ using System.Reflection;
 using HarmonyLib;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Symbols;
+using Microsoft.CodeAnalysis.CSharp.Symbols.Metadata.PE;
 using Binder = Microsoft.CodeAnalysis.CSharp.Binder;
 using LanguageParser = Microsoft.CodeAnalysis.CSharp.Syntax.InternalSyntax.LanguageParser;
 
@@ -27,6 +28,7 @@ internal sealed class InlinedCopies(Harmony harmony)
         typeof(Binder), typeof(OverloadResolution), typeof(MethodTypeInferrer), typeof(ConstraintsHelper), typeof(SourceNamedTypeSymbol),
         typeof(SourceMemberContainerTypeSymbol), typeof(LanguageParser), typeof(CSharpSyntaxTree), typeof(CSharpSemanticModel),
         typeof(SymbolDisplayVisitor), typeof(TypeMap), typeof(AbstractTypeMap), typeof(TypeWithAnnotations),
+        typeof(PENamedTypeSymbol), typeof(PEMethodSymbol), typeof(PETypeParameterSymbol),
     ];
 
     private readonly HashSet<MethodBase> _done = [];

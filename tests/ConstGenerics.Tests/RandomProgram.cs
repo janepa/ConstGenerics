@@ -31,8 +31,13 @@ internal sealed class RandomProgram
     {
         public Code Body { get; set; } = _ => "";
 
+        public string Kind { get; init; } = "class";
+
         /// <summary>For a method, the class that its argument is an object of.</summary>
         public Template? Argument { get; init; }
+
+        /// <summary>For a method with <c>where T : C1&lt;N + 1></c>, the constants there.</summary>
+        public Argument[]? Constraint { get; init; }
     }
 
     private const string Shared = """
@@ -91,7 +96,7 @@ internal sealed class RandomProgram
     private static readonly string[] Types = [.. Constants.Select(c => c.Type).Distinct()];
 
     private readonly Random _random;
-    private readonly List<Template> _classes = [], _methods = [];
+    private readonly List<Template> _classes = [], _methods = [], _structs = [], _interfaces = [];
     private int _names;
 
     public RandomProgram(int seed)
@@ -99,17 +104,27 @@ internal sealed class RandomProgram
         _random = new Random(seed);
         for (int count = _random.Next(3, 8); count > 0; count--)
         {
+            if (Chance(40))
+            {
+                _structs.Add(MakeSimple("struct"));
+            }
+
+            if (Chance(40))
+            {
+                _interfaces.Add(MakeSimple("interface"));
+            }
+
             _classes.Add(MakeClass());
             if (Chance(60))
             {
-                _methods.Add(MakeMethod());
+                _methods.Add(Chance(50) ? MakeMethod() : MakeConstrainedMethod());
             }
         }
 
         Code main = Statements([], 8, depth: 2);
         var constGenerics = new ConstGenericsWriter();
         ConstGenerics = Shared
-            + string.Concat(_classes.Select(c => constGenerics.Declare(c, isMethod: false)))
+            + string.Concat(_structs.Concat(_interfaces).Concat(_classes).Select(c => constGenerics.Declare(c, isMethod: false)))
             + $"public static class Methods {{ {string.Concat(_methods.Select(m => constGenerics.Declare(m, isMethod: true)))} }}\n" + Main(main(constGenerics));
         var ordinary = new OrdinaryWriter();
         string ordinaryMain = Main(main(ordinary));
@@ -124,22 +139,44 @@ internal sealed class RandomProgram
 
     // ---- Classes and methods
 
+    /// <summary>A struct for a field, or an interface.</summary>
+    private Template MakeSimple(string kind)
+    {
+        Parameter[] parameters = MakeParameters();
+        string text = TextOf(parameters, [], 2);
+        return new Template($"{(kind == "struct" ? "S" : "I")}{++_names}", parameters)
+        {
+            Kind = kind,
+            Body = _ => $$"""
+
+                {
+                    {{(kind == "struct" ? "public int First;" : "")}}
+                    public string Tag() => {{text}};
+                }
+
+                """,
+        };
+    }
+
     private Template MakeClass()
     {
         Parameter[] parameters = MakeParameters();
         var made = new Template($"C{++_names}", parameters);
-        Code? parent = _classes.Count > 0 && Chance(30) ? Use(Pick(_classes), parameters, canCalculate: false) : null;
+        Code? parent = _classes.Count > 0 && Chance(30) ? Use(Pick(_classes), parameters) : null;
+        Code? shape = _interfaces.Count > 0 && Chance(40) ? Use(Pick(_interfaces), parameters) : null;
+        Code? field = _structs.Count > 0 && Chance(40) ? Use(Pick(_structs), parameters) : null;
         string kind = parent is null ? "virtual" : "override";
         string number = Number(parameters, [], 3), text = TextOf(parameters, [], 3), simple = Number(parameters, [], 0), length = Number(parameters);
         Code run = Statements(parameters, 4, depth: 2);
         made.Body = writer => $$"""
-            {{(parent is null ? "" : " : " + parent(writer))}}
+            {{(parent is null && shape is null ? "" : " : " + string.Join(", ", new[] { parent, shape }.OfType<Code>().Select(type => type(writer))))}}
             {
+                {{(field is null ? "" : $"private {field(writer)} _field;")}}
                 public {{(parent is null ? "" : "new ")}}static int Count;
                 private static readonly int s_number = {{number}};
                 private int _own = 3;
                 public Expression<Func<int, int>> Tree = x => x + {{simple}};
-                public {{kind}} string Show() => {{text}} + s_number + Tree.Compile()(1) + new int[{{length}} & 7].Length;
+                public {{kind}} string Show() => {{text}} + s_number + Tree.Compile()(1){{(field is null ? "" : " + ++_field.First + _field.Tag()")}}{{(shape is null ? "" : $" + (({shape(writer)})this).Tag()")}} + new int[{{length}} & 7].Length;
                 public {{kind}} void Run(StringBuilder o, int depth) { if (depth > 3 || o.Length > 5000) return; Func<int, int> own = x => x + depth + _own++; {{run(writer)}} o.Append(own(1)); }
             }
 
@@ -157,12 +194,52 @@ internal sealed class RandomProgram
         return made;
     }
 
+    /// <summary><c>string M1&lt;T, int N1>(T x) where T : C1&lt;N1 + 1></c></summary>
+    private Template MakeConstrainedMethod()
+    {
+        Template argument = Pick(_classes);
+        Parameter[] parameters = MakeParameters();
+        var made = new Template($"M{++_names}", parameters) { Argument = argument, Constraint = MakeArguments(argument, parameters) };
+        Code run = Statements(parameters, 2, depth: 1);
+        made.Body = writer => $"(T x) where T : {writer.Use(argument, made.Constraint)} {{ var o = new StringBuilder(); int depth = 3; {run(writer)} return o + x.Show(); }}\n";
+        return made;
+    }
+
+    /// <summary>The constants of the constraint, for those of a call.</summary>
+    private static Argument[] Replace(Template method, Argument[] arguments)
+    {
+        return [.. method.Constraint!.Select(inner =>
+        {
+            if (inner.Constant is not null)
+            {
+                return inner;
+            }
+
+            Argument outer = arguments[Array.FindIndex(method.Parameters, p => p.Name == (inner.Source ?? inner.Text))];
+            if (inner.Calculate is not { } calculate)
+            {
+                return outer;
+            }
+
+            string text = inner.Text.Replace(inner.Source!, outer.Constant?.Spellings[0] ?? (outer.Source is null ? outer.Text : $"({outer.Text})"));
+            return outer.Constant is { } constant ? new Argument(calculate(NumberOf(constant)), text)
+                : new Argument(null, text, outer.Source ?? outer.Text, outer.Calculate is { } first ? n => calculate(NumberOf(first(n))) : calculate);
+        })];
+    }
+
+    private static int NumberOf(Constant constant) => constant.Spellings[0] switch
+    {
+        "int.MaxValue" => int.MaxValue,
+        "int.MinValue" => int.MinValue,
+        var text => int.Parse(text.Trim('(', ')'), CultureInfo.InvariantCulture),
+    };
+
     private Parameter[] MakeParameters() => [.. Enumerable.Range(0, _random.Next(1, 4)).Select(_ => new Parameter(Chance(40) ? "int" : Pick(Types), $"N{++_names}"))];
 
     /// <summary><c>C1&lt;5, N2&gt;</c></summary>
-    private Code Use(Template template, Parameter[] visible, bool canCalculate = true)
+    private Code Use(Template template, Parameter[] visible)
     {
-        Argument[] arguments = MakeArguments(template, visible, canCalculate);
+        Argument[] arguments = MakeArguments(template, visible);
         return writer => writer.Use(template, arguments);
     }
 
@@ -174,13 +251,13 @@ internal sealed class RandomProgram
         _ => $"{value}",
     });
 
-    private Argument[] MakeArguments(Template template, Parameter[] visible, bool canCalculate = true) =>
+    private Argument[] MakeArguments(Template template, Parameter[] visible) =>
     [
         .. template.Parameters.Select(parameter =>
         {
             Parameter[] numbers = [.. visible.Where(v => v.Type == "int")];
             var calculations = Calculations.Where(c => c.Type == parameter.Type).ToArray();
-            if (canCalculate && numbers.Length > 0 && calculations.Length > 0 && Chance(35))
+            if (numbers.Length > 0 && calculations.Length > 0 && Chance(35))
             {
                 string source = Pick(numbers).Name;
                 (_, string text, Func<int, Constant> calculate) = Pick(calculations);
@@ -246,6 +323,12 @@ internal sealed class RandomProgram
             {
                 Template method = Pick(_methods);
                 Argument[] arguments = MakeArguments(method, visible);
+                if (method.Constraint is not null)
+                {
+                    Argument[] constants = Replace(method, arguments);
+                    return writer => $"o.Append(Methods.{writer.CallWith(method, writer.Use(method.Argument!, constants), arguments)}(new())); ";
+                }
+
                 bool isInferred = Chance(50);
                 return writer => $"o.Append(Methods.{writer.Call(method, arguments, isInferred)}(new {writer.Use(method.Argument!, arguments)}())); ";
             }
@@ -334,6 +417,9 @@ internal sealed class RandomProgram
 
         public abstract string Call(Template method, Argument[] arguments, bool isInferred);
 
+        /// <summary>A call of a method with a <c>T</c> before its constants.</summary>
+        public abstract string CallWith(Template method, string type, Argument[] arguments);
+
         /// <summary><c>const</c>, where only const generics allow it.</summary>
         public abstract string Const { get; }
 
@@ -347,11 +433,13 @@ internal sealed class RandomProgram
     private sealed class ConstGenericsWriter : Writer
     {
         public string Declare(Template template, bool isMethod) =>
-            $"public {(isMethod ? "static string" : "class")} {template.Name}<{string.Join(", ", template.Parameters.Select(p => $"{p.Type} {p.Name}"))}>{template.Body(this)}";
+            $"public {(isMethod ? "static string" : template.Kind)} {template.Name}<{(template.Constraint is null ? "" : "T, ")}{string.Join(", ", template.Parameters.Select(p => $"{p.Type} {p.Name}"))}>{template.Body(this)}";
 
         public override string Use(Template template, Argument[] arguments) => $"{template.Name}<{string.Join(", ", arguments.Select(a => a.Text))}>";
 
         public override string Call(Template method, Argument[] arguments, bool isInferred) => isInferred ? method.Name : Use(method, arguments);
+
+        public override string CallWith(Template method, string type, Argument[] arguments) => Use(method, arguments).Replace(method.Name + "<", $"{method.Name}<{type}, ");
 
         public override string Const => "const ";
 
@@ -375,12 +463,12 @@ internal sealed class RandomProgram
                 _values = next.Values;
                 string body = next.Template.Body(this);
                 bool isMethod = next.Template.Argument is not null;
-                string start = isMethod ? ") { " : "\n{\n";
+                string start = isMethod ? " { " : "\n{\n";
                 string values = string.Concat(next.Template.Parameters.Select(p => isMethod
                     ? $"{p.Type} {p.Name} = {_values[p.Name].Spellings[0]}; "
                     : $"    private static {p.Type} {p.Name} => {_values[p.Name].Spellings[0]};\n"));
                 int at = body.ReplaceLineEndings("\n").IndexOf(start, StringComparison.Ordinal) + start.Length;
-                (isMethod ? _methods : _classes).Append($"public {(isMethod ? "static string" : "class")} {next.Name}{body.ReplaceLineEndings("\n").Insert(at, values)}");
+                (isMethod ? _methods : _classes).Append($"public {(isMethod ? "static string" : next.Template.Kind)} {next.Name}{(next.Template.Constraint is null ? "" : "<T>")}{body.ReplaceLineEndings("\n").Insert(at, values)}");
             }
 
             return $"{_classes}public static class Methods {{ {_methods} }}\n";
@@ -401,17 +489,12 @@ internal sealed class RandomProgram
 
         public override string Call(Template method, Argument[] arguments, bool isInferred) => Use(method, arguments);
 
+        public override string CallWith(Template method, string type, Argument[] arguments) => $"{Use(method, arguments)}<{type}>";
+
         public override string Const => "";
 
         public override string Is(string number, string parameter) => $"({number} == {parameter})";
 
         public override string Case(string parameter) => $"var same when same == {parameter}";
-
-        private static int NumberOf(Constant constant) => constant.Spellings[0] switch
-        {
-            "int.MaxValue" => int.MaxValue,
-            "int.MinValue" => int.MinValue,
-            var text => int.Parse(text.Trim('(', ')'), CultureInfo.InvariantCulture),
-        };
     }
 }

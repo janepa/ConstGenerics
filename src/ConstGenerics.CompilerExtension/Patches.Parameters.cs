@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -14,6 +15,13 @@ namespace ConstGenerics;
 // class Buffer<T, Size> where Size : struct, IConst<int> { int Length => Size.Value; }
 internal static partial class Patches
 {
+    /// <summary>
+    /// The parameters whose type is being looked for. In <c>class Next&lt;Color C&gt; : Paint&lt;C + 1&gt;</c>, C# looks for <c>Color</c> in the
+    /// base class too, and to find that one it needs the type of <c>C</c>. The second time, it's only looked for outside of the class.
+    /// </summary>
+    [ThreadStatic]
+    private static HashSet<TypeParameterSyntax>? s_boundParameters;
+
     /// <summary>Whether a type parameter is declared as <c>int N</c>.</summary>
     private static bool IsConstant(TypeParameterSyntax syntax) =>
         syntax.VarianceKeyword.Kind() is not (SyntaxKind.None or SyntaxKind.InKeyword or SyntaxKind.OutKeyword);
@@ -42,14 +50,43 @@ internal static partial class Patches
         TypeSyntax name = SyntaxFactory.ParseTypeName(syntax.VarianceKeyword.Text);
         while (true)
         {
-            TypeSymbol type = binder.BindType(name, BindingDiagnosticBag.Discarded, basesBeingResolved: null, suppressUseSiteDiagnostics: false).Type;
+            TypeSymbol type = Bind(BindingDiagnosticBag.Discarded);
             if (type is TypeParameterSymbol parameter && FindDeclaration(parameter) is not null && binder.Next is { } next)
             {
                 binder = next; // class Pixel<Color Color>: a constant isn't a type, so it can't be this one
                 continue;
             }
 
-            return diagnostics is null ? type : binder.BindType(name, diagnostics, basesBeingResolved: null, suppressUseSiteDiagnostics: false).Type;
+            return diagnostics is null ? type : Bind(diagnostics);
+        }
+
+        TypeSymbol Bind(BindingDiagnosticBag found)
+        {
+            HashSet<TypeParameterSyntax> parameters = s_boundParameters ??= [];
+            if (!parameters.Add(syntax))
+            {
+                return FindOuterBinder().BindType(name, found, basesBeingResolved: null, suppressUseSiteDiagnostics: false).Type;
+            }
+
+            try
+            {
+                return binder.BindType(name, found, basesBeingResolved: null, suppressUseSiteDiagnostics: false).Type;
+            }
+            finally
+            {
+                parameters.Remove(syntax);
+            }
+        }
+
+        Binder FindOuterBinder()
+        {
+            Binder outer = binder;
+            while (binder.ContainingType is { } owner && outer.Next is { } next && ReferenceEquals(outer.ContainingType, owner))
+            {
+                outer = next;
+            }
+
+            return outer;
         }
     }
 
@@ -70,6 +107,7 @@ internal static partial class Patches
     /// <summary><c>IConst&lt;T&gt;</c>. That of <c>null</c> is <c>IConst&lt;T?&gt;</c>, so C# finds out by itself when there has to be a warning.</summary>
     private static TypeWithAnnotations MakeConstraint(AssemblySymbol library, Binder binder, TypeParameterSyntax syntax)
     {
+        Calculations.Exist = true;
         bool isNullableEnabled = binder.AreNullableAnnotationsEnabled(syntax.VarianceKeyword);
         return TypeWithAnnotations.Create(isNullableEnabled, Constants.Make(library, "IConst", TypeWithAnnotations.Create(isNullableEnabled, BindParameterType(binder, syntax))));
     }
@@ -146,7 +184,6 @@ internal static partial class Patches
                 return;
             }
 
-            CheckConstraints(__instance, bag);
             if (FindDeclaration(__instance) is not { } declaration)
             {
                 return;
@@ -226,9 +263,21 @@ internal static partial class Patches
 
         NamedTypeSymbol? FindInterface()
         {
-            // In where T : Matrix<N + 1>, C# is just finding out the constraints.
-            if (s_isInArgument && !__instance.IsInMethodBody && Constants.FindLibrary(__instance.Compilation) is { } library)
+            // In where T : Matrix<N + 1>, C# is just finding out the constraints. To ask for them here would never end.
+            var function = parameter.ContainingSymbol as LocalFunctionSymbol;
+            if (s_isInArgument && (function is not null || !__instance.IsInMethodBody))
             {
+                if (Constants.FindLibrary(__instance.Compilation) is not { } library)
+                {
+                    return null; // an editor adds the libraries one after another
+                }
+
+                if (function is not null)
+                {
+                    int sibling = FindSibling(function.TypeParameters, declaration);
+                    return Constants.Make(library, "IConst", sibling >= 0 ? function.TypeParameters[sibling] : BindParameterType(function.ScopeBinder, declaration));
+                }
+
                 return (NamedTypeSymbol)MakeConstraint(library, __instance.Compilation.GetBinder(declaration), declaration).Type;
             }
 
