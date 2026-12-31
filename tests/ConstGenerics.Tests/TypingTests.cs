@@ -29,7 +29,7 @@ public sealed class TypingTests
                 var d = new Container<int?, null>(); var e = Twice<21>() + Twice<-1>(); Func<int> f = Twice<Max>;
                 if (o is Container<int, (Max > 1 ? 7 : 8)> { } g) { return g.Get(); }
                 int Local<char C>() => C; bool h = x < 4 && y > (1); var i = (x < 4, y > 1); _ = i;
-                return Local<'m'>() + (o switch { Container<Uses, default> => 1, Buffer<int, 1 << 4 | 1> => 2, _ => 3 });
+                return Local<'m'>() + (o switch { Container<Uses?, default> => 1, Buffer<int, 1 << 4 | 1> => 2, _ => 3 });
             }
         }
         """;

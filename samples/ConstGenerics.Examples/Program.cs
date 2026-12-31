@@ -22,15 +22,22 @@ var b = new Matrix<3, 1>([1, 0, 2]);
 Matrix<2, 1> product = a.Times(b);
 Console.WriteLine(product); // 2x1: 7 16
 
+// Calculations: the compiler knows that there is one more row
+Matrix<3, 1> longer = product.AddRow();
+Console.WriteLine(longer); // 3x1: 7 16 0
+
 // The type of the constant can be a parameter too
 Console.WriteLine(new Setting<int, 400>());           // 400 (Int32)
 Console.WriteLine(new Setting<object, 12.5f>());      // 12.5 (Single)
 Console.WriteLine(new Setting<int, 'm'>());           // 109 (Int32)
 Console.WriteLine(new Setting<string, "text">());     // text (String)
-Console.WriteLine(new Setting<object, null>());       // null
+Console.WriteLine(new Setting<object?, null>());      // null
 Console.WriteLine(new Setting<int, default>());       // 0 (Int32)
 Console.WriteLine(new Setting<int, 2 * Limits.Max>()); // 128 (Int32)
 Console.WriteLine(new Setting<DayOfWeek, DayOfWeek.Friday>()); // Friday (DayOfWeek)
 
 // Methods
 Console.WriteLine(Units.Convert<1000>(2.5)); // 2500
+
+// A constant in patterns
+Console.WriteLine(new Protocol<3>().Compare(4)); // one newer

@@ -28,6 +28,23 @@ internal static class Diagnostics
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 
+    public static readonly DiagnosticDescriptor Unsupported = new(
+        "CG0006",
+        "The calculated constant can't be used here",
+        "{0}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
+
+    public static readonly DiagnosticDescriptor Endless = new(
+        "CG0007",
+        "The recursion never ends",
+        "{0}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor RiderPluginMissing = new(
         "CG0005",
         "Rider needs the ConstGenerics plugin",

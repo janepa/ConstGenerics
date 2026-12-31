@@ -73,8 +73,12 @@ internal static class Constants
         NamedTypeSymbol Digits(string digits) => digits.Reverse().Aggregate(Find(library, "End"), (rest, digit) => Make(library, "Hex", Find(library, "D" + digit), rest));
     }
 
-    /// <summary>Whether a type stands for a constant.</summary>
-    public static bool IsConstant(TypeSymbol? type) => TryDecode(type, out _, out _);
+    /// <summary>Whether a type stands for a constant, or for a calculation such as <c>N + 1</c>.</summary>
+    public static bool IsConstant(TypeSymbol? type) => TryDecode(type, out _, out _) || Calculations.IsCalculation(type);
+
+    /// <summary>The kind of number (or <c>string</c>) that a type has. For an enum, that of the type below it. <c>Empty</c> if it has no constants.</summary>
+    public static TypeCode CodeOf(TypeSymbol type) =>
+        Codes.TryGetValue(((type.TypeKind == TypeKind.Enum ? type.GetEnumUnderlyingType() : null) ?? type).SpecialType, out TypeCode code) ? code : TypeCode.Empty;
 
     /// <summary>The constant that a type stands for, and the enum that it belongs to, if any.</summary>
     public static bool TryDecode(TypeSymbol? type, out object value, out TypeSymbol? enumType)
@@ -132,8 +136,13 @@ internal static class Constants
     /// The type that stands for a constant as a value of the parameter's type, or null if C# has no implicit conversion:
     /// <c>5</c> for a <c>long</c> is <c>5L</c>, and for an <c>object</c> a boxed <c>5</c>.
     /// </summary>
-    public static NamedTypeSymbol? ConvertTo(AssemblySymbol library, TypeSymbol constant, TypeSymbol target)
+    public static TypeSymbol? ConvertTo(AssemblySymbol library, TypeSymbol constant, TypeSymbol target)
     {
+        if (Calculations.IsCalculation(constant))
+        {
+            return Calculations.ConvertTo(library, constant, target);
+        }
+
         if (!TryDecode(constant, out object value, out TypeSymbol? enumType))
         {
             return null;
@@ -154,7 +163,7 @@ internal static class Constants
 
         // default of a number is 0: Container<int, default> and Container<int, 0> are the same type
         TypeSymbol? targetEnum = target.TypeKind == TypeKind.Enum ? target : null;
-        Codes.TryGetValue((targetEnum?.GetEnumUnderlyingType() ?? target).SpecialType, out TypeCode number);
+        TypeCode number = CodeOf(target);
         if (value == Default)
         {
             return number == TypeCode.Decimal ? Encode(library, 0m)
@@ -189,6 +198,16 @@ internal static class Constants
     /// <summary>How a constant looks in code.</summary>
     public static (SymbolDisplayPartKind Kind, string Text)? Display(TypeSymbol type)
     {
+        if (Calculations.IsCalculation(type))
+        {
+            return Calculations.Display(type) is { } calculation ? (SymbolDisplayPartKind.NumericLiteral, calculation) : null;
+        }
+
+        if (type is NamedTypeSymbol { Name: "Boxed" or "Some", Arity: 2 } outer && IsInLibrary(outer) && Calculations.IsIn(outer))
+        {
+            return Display(Calculations.Arguments(outer)[1]);
+        }
+
         if (!TryDecode(type, out object value, out TypeSymbol? enumType))
         {
             return null;
@@ -217,13 +236,16 @@ internal static class Constants
         };
     }
 
-    private static NamedTypeSymbol Find(AssemblySymbol library, string name) =>
+    public static NamedTypeSymbol Find(AssemblySymbol library, string name) =>
         library.GetTypeByMetadataName($"{Names.Namespace}.{name}") ?? throw new InvalidOperationException($"{library} has no type '{name}'.");
 
-    private static NamedTypeSymbol Make(AssemblySymbol library, string name, params TypeSymbol[] arguments) =>
-        Find(library, $"{name}`{arguments.Length}").Construct(arguments.Select(argument => TypeWithAnnotations.Create(argument)).ToImmutableArray(), unbound: false);
+    public static NamedTypeSymbol Make(AssemblySymbol library, string name, params TypeSymbol[] arguments) =>
+        Make(library, name, [.. arguments.Select(argument => TypeWithAnnotations.Create(argument))]);
 
-    private static bool IsInLibrary(NamedTypeSymbol type) =>
+    public static NamedTypeSymbol Make(AssemblySymbol library, string name, params ImmutableArray<TypeWithAnnotations> arguments) =>
+        Find(library, $"{name}`{arguments.Length}").Construct(arguments, unbound: false);
+
+    public static bool IsInLibrary(NamedTypeSymbol type) =>
         type is { ContainingType: null, ContainingNamespace: { Name: Names.Namespace, ContainingNamespace.IsGlobalNamespace: true } };
 
     /// <summary>The digits that <c>Hex&lt;D1, Hex&lt;D9, End&gt;&gt;</c> stands for.</summary>

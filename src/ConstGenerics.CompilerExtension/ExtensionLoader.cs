@@ -38,13 +38,20 @@ public sealed class ExtensionAnalyzer : DiagnosticAnalyzer
 {
     public ExtensionAnalyzer() => ExtensionLoader.LoadInEditor();
 
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Diagnostics.NotExtended, Diagnostics.WrongConstant, Diagnostics.RiderPluginMissing];
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Diagnostics.NotExtended, Diagnostics.WrongConstant, Diagnostics.Unsupported, Diagnostics.Endless, Diagnostics.RiderPluginMissing];
 
     public override void Initialize(AnalysisContext context)
     {
         context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-        context.RegisterCompilationStartAction(start => StaleFiles.Check(start.Compilation));
+        context.RegisterCompilationStartAction(static start =>
+        {
+            StaleFiles.Check(start.Compilation);
+            if (CompilerExtension.FindFailure() is not null && start.Options.AdditionalFiles.FirstOrDefault(f => Path.GetFileName(f.Path) == Names.RefreshFile) is { } file)
+            {
+                EditorSupport.Find()?.TryAgainNextTime(file.Path);
+            }
+        });
         context.RegisterSyntaxTreeAction(static file =>
         {
             if (file.Options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue("build_property.ConstGenericsRiderPluginMissing", out string? missing) && missing == "true"

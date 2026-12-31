@@ -14,6 +14,7 @@ internal static class Package
 
     private static readonly Lazy<string> Packed = new(() => Pack(""));
     private static readonly Lazy<string> PackedUpdate = new(() => Pack(".1"));
+    private static readonly Lazy<string> PackedFailure = new(() => Pack(".0"));
 
     /// <summary>Also builds the Rider plugin into the package, which only works on a computer with Rider.</summary>
     public static bool HasRiderPlugin { get; set; }
@@ -26,6 +27,40 @@ internal static class Package
 
     /// <summary>A later version, to test an update.</summary>
     public static string UpdatedVersion => PackedUpdate.Value;
+
+    /// <summary>An earlier version than <see cref="UpdatedVersion"/>, for <see cref="MakeFail"/>.</summary>
+    public static string FailingVersion => PackedFailure.Value;
+
+    /// <summary>
+    /// Replaces the compiler extension in <see cref="FailingVersion"/>, which has to be restored before, with one that doesn't fit
+    /// the compiler of the editor, and so leaves only the reason behind.
+    /// </summary>
+    public static void MakeFail()
+    {
+        string folder = CreateFolder("failing");
+        File.WriteAllText(Path.Combine(folder, "ConstGenerics.CompilerExtension.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>netstandard2.0</TargetFramework></PropertyGroup></Project>
+            """);
+        File.WriteAllText(Path.Combine(folder, "CompilerExtension.cs"), /*lang=c#-test*/ """
+            namespace ConstGenerics
+            {
+                public static class CompilerExtension
+                {
+                    public static string Apply(bool inEditor)
+                    {
+                        System.AppDomain.CurrentDomain.SetData("ConstGenerics.CompilerExtension", "a member is missing");
+                        return "a member is missing";
+                    }
+                }
+            }
+            """);
+        string target = Path.Combine(Folder, "unpacked", "constgenerics", FailingVersion, "analyzers", "dotnet", "cs");
+        (int exitCode, string output) = Run($"build \"{folder}\" -o \"{target}\" -v q -nologo");
+        if (exitCode != 0)
+        {
+            throw new InvalidOperationException(output);
+        }
+    }
 
     /// <summary>Settings for a folder with test projects: this package, and nothing left behind in the user's own folder of packages.</summary>
     public static void WriteNuGetConfig(string folder) => File.WriteAllText(Path.Combine(folder, "nuget.config"), $"""

@@ -14,9 +14,8 @@ namespace ConstGenerics;
 /// </remarks>
 public static class CompilerExtension
 {
-    // Other copies of this assembly in the process find out from it that the compiler is patched, or why it isn't.
-    private const string Marker = "ConstGenerics.CompilerExtension";
-
+    private static readonly Attempts Attempts = new(Names.ProcessData);
+    private static readonly Guid Build = typeof(CompilerExtension).Assembly.ManifestModule.ModuleVersionId;
     private static readonly object Lock = new();
     private static bool _attempted;
 
@@ -27,12 +26,7 @@ public static class CompilerExtension
     public static string? FailureReason { get; private set; }
 
     /// <summary>The same for the whole process: another copy of this assembly may have extended the compiler.</summary>
-    internal static string? FindFailure() => AppDomain.CurrentDomain.GetData(Marker) switch
-    {
-        null => "its startup hook did not run",
-        "" => null,
-        var reason => (string)reason,
-    };
+    internal static string? FindFailure() => Attempts.Failure;
 
     /// <summary>The first unexpected exception in a patch. The tests check that there is none.</summary>
     internal static Exception? SwallowedException { get; private set; }
@@ -49,13 +43,13 @@ public static class CompilerExtension
             }
 
             _attempted = true;
-            if (AppDomain.CurrentDomain.GetData(Marker) is string reason)
+            if (!Attempts.Start(Build))
             {
-                Log.Write("already extended by another copy");
-                return FailureReason = reason.Length == 0 ? null : reason;
+                FailureReason = Attempts.Failure;
+                Log.Write("another copy " + (FailureReason is null ? "has extended the compiler" : "has failed"));
+                return FailureReason;
             }
 
-            AppDomain.CurrentDomain.SetData(Marker, "");
             InEditor = inEditor;
             HarmonyLoader.Register();
             IEditorSupport? editor = inEditor ? EditorSupport.Find() : null;
@@ -68,7 +62,7 @@ public static class CompilerExtension
             catch (Exception e)
             {
                 FailureReason = e is MissingMemberException ? e.Message : $"{e.GetType().Name}: {e.Message}";
-                AppDomain.CurrentDomain.SetData(Marker, FailureReason);
+                Attempts.Fail(Build, FailureReason);
                 Log.Write("FAILED: " + e);
             }
 

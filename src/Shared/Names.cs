@@ -24,6 +24,11 @@ internal static class Names
     /// <summary>In the temporary folder: which projects each compiler service has, and which services were asked to load the extension.</summary>
     public const string TemporaryFolder = "ConstGenerics";
 
+    /// <summary>
+    /// A process whose compiler is extended has this data in its <c>AppDomain</c>: an empty text, or the reason why it failed.
+    /// </summary>
+    public const string ProcessData = "ConstGenerics.CompilerExtension";
+
     /// <summary>Make this folder in <see cref="TemporaryFolder"/> to get a log of what the extension does in each process.</summary>
     public const string LogFolder = "logs";
 

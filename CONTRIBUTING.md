@@ -126,6 +126,10 @@ Every project copies its output to `artifacts/package/<configuration>`, in the l
 | What can be between the `<>` | `Patches.Parser.cs` |
 | What a constant becomes, and which type it has | `Patches.Arguments.cs` and `Constants.cs` |
 | What `int N` becomes, and what `N` means in an expression | `Patches.Parameters.cs` |
+| Calculations such as `Rows + 1` | `Calculations.cs`, and `Calculation.cs` in `src/Shared` |
+| `case N:`, patterns and `const int Next = N + 1;` | `Patches.Patterns.cs` and `Patches.Constants.cs` |
+| Where a calculation can't be used (CG0006) | `Patches.Checks.cs` |
+| When a recursion counts as endless (CG0007) | `Recursion.cs` |
 | How types are shown in errors and tooltips | `Patches.Display.cs` |
 | What the compiler's messages say | `Patches.Messages.cs` |
 | What Go to Definition, Rename and Find References see | `Patches.SemanticModel.cs` |
@@ -169,7 +173,22 @@ The parser first tries to read type arguments as C# does. Only if that fails, an
 
 - They're applied all together or not at all. Before the first, `Patches.CheckMembers` looks up everything in the compiler that they use. If anything is missing, CG0001 says what.
 - The patches use internal parts of Roslyn directly. `Krafs.Publicizer` makes that possible: only for the build, it isn't in the package.
+- The compiler in VS Code is newer than the one in the SDK, and some of its members have changed. `Completed` and `BoundNodes` make up for the differences. To test with it, copy the output of the unit tests, delete `ConstGenerics.Tests.deps.json` in the copy, and replace the `Microsoft.CodeAnalysis` files with those from the folder `.roslyn` of the C# extension.
 - .NET inlines small methods, and a patch has no effect on a copy. `InlinedCopies` has the methods compiled again that could have one.
+
+### Calculations
+
+`Matrix<Rows + 1, Columns>` becomes `Matrix<Binary<int, int, Add, Rows, …1>, Columns>`: a type that stands for the calculation. The compiler simplifies it, so equal calculations are the same type, and as soon as all parameters are known it's the ordinary type of a constant.
+
+.NET doesn't know that. For it, `Binary<int, int, Add, …2, …1>` and the type for 3 are different. So no calculation may be left when the program runs:
+
+- A method that uses a calculated type is split (`BodyMover`). Its body moves to a hidden generic method, with a type parameter for each calculation. The original calculates the constants when it's called for the first time, and makes a delegate for the hidden method with them (`Method.cs` in the runtime library).
+- In a signature or a field, the calculated type is `object`, and a custom modifier has the real one (`Signatures.cs`). The compiler reads it from there when another project uses the library. Rider does too (`CompiledTypePrefix`), but it reads modifiers without the type parameters around them, so `CompiledParameterPostfix` finds them. The project `Compiled` in the test solution uses such a library.
+- A base class can't be `object`, and the size of a struct must be known. That's why CG0006 exists.
+
+### Endless recursion
+
+`Recursion.cs` follows the calls and the types that a program surely uses, with their constants, through conditions that it can calculate. An error comes after 10,000 steps. It gives up without one if a condition depends on something else, or if the constants get too large to go on.
 
 ### Builds
 
@@ -185,6 +204,8 @@ Visual Studio checks code in a service, `DevHub.exe`, and types and completes in
 4. If the task fails, the analyzer extends the service later. Then errors can show for a few seconds.
 
 Visual Studio skips the design-time build when nothing has changed since the last session. So the service changes the file `ConstGenerics.session.txt` in the `obj` folder when it closes, which is an input of that build.
+
+The service keeps the first version of the extension that works, until Visual Studio closes. If a version doesn't fit the compiler, it leaves the reason behind (`Attempts`), and another version tries again, for example after an update of the package. `ExtendEditor` asks the service again for each version. .NET can't load a second hook with the same name, so the first hook runs again and loads the newer extension.
 
 While Visual Studio loads a project, its files are there before its symbols are. `LoadingProjects` recognizes such a project by its options, and reports nothing for it.
 

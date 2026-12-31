@@ -8,6 +8,7 @@ using HarmonyLib;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Symbols;
+using Microsoft.CodeAnalysis.CSharp.Symbols.Metadata.PE;
 using Binder = Microsoft.CodeAnalysis.CSharp.Binder;
 using LanguageParser = Microsoft.CodeAnalysis.CSharp.Syntax.InternalSyntax.LanguageParser;
 
@@ -37,9 +38,11 @@ internal static partial class Patches
     public static void Apply()
     {
         // Finds all methods before it patches the first one.
-        List<Patch> binder = [.. ParameterPatches(), .. ArgumentPatches(), .. MessagePatches(), .. DisplayPatches(), .. EditorPatches()], parser = [.. ParserPatches()];
+        List<Patch> binder = [.. ParameterPatches(), .. ArgumentPatches(), .. ConstantPatches(), .. PatternPatches(), .. SignaturePatches(), .. MessagePatches(), .. DisplayPatches(), .. EditorPatches(), .. FindEmissionPatches()], parser = [.. ParserPatches()];
 
-        CheckMembers();
+        CheckMembers(typeof(Patches), typeof(Constants), typeof(Calculations), typeof(Signatures), typeof(Recursion), typeof(MatchProperty), typeof(LoadingProjects), typeof(MissingLibrary), typeof(StaleFiles));
+        Completed.TypeOf(typeof(MatchProperty));
+        BoundNodes.Check();
         var harmony = new Harmony(HarmonyId);
         try
         {
@@ -69,14 +72,33 @@ internal static partial class Patches
     /// compiles a method, which would be while the compiler is at work. So this has it compile all of them now.
     /// </summary>
     /// <exception cref="MissingMemberException">A member is missing.</exception>
-    private static void CheckMembers()
+    private static void CheckMembers(params Type[] types)
     {
-        foreach (Type type in new[] { typeof(Patches), typeof(Constants), typeof(LoadingProjects), typeof(MissingLibrary), typeof(StaleFiles) }.SelectMany(t => t.GetNestedTypes(All).Prepend(t)))
+        foreach (Type type in types.SelectMany(t => t.GetNestedTypes(All).Prepend(t)))
         {
             foreach (MethodInfo method in type.GetMethods(All).Where(m => !m.ContainsGenericParameters && !type.ContainsGenericParameters))
             {
                 RuntimeHelpers.PrepareMethod(method.MethodHandle);
             }
+        }
+    }
+
+    /// <summary>
+    /// Only a build needs these. An editor works without them, so if its compiler is so new that they don't fit, that is no error there.
+    /// </summary>
+    private static IEnumerable<Patch> FindEmissionPatches()
+    {
+        try
+        {
+            List<Patch> patches = [.. Emission.GetPatches()];
+            CheckMembers(typeof(Emission), typeof(HiddenMethod), typeof(BodyMover));
+            Completed.TypeOf(typeof(HiddenMethod));
+            return patches;
+        }
+        catch (Exception e) when (CompilerExtension.InEditor)
+        {
+            Log.Write($"No calculated constants in compiled code: {e.Message}");
+            return [];
         }
     }
 
@@ -97,7 +119,9 @@ internal static partial class Patches
         new(typeof(ConstraintsHelper), nameof(ConstraintsHelper.MakeTypeParameterConstraintTypes), postfix: nameof(AddMethodConstraintTypes)),
         new(typeof(ConstraintsHelper), nameof(ConstraintsHelper.MakeTypeParameterConstraintKinds), postfix: nameof(AddMethodConstraintKinds)),
         new(typeof(SourceTypeParameterSymbol), nameof(SourceTypeParameterSymbol.CheckConstraintTypeConstraints), postfix: nameof(CheckParameter)),
-        new(typeof(Binder), nameof(Binder.BindIdentifier), postfix: nameof(ReadParameter)),
+        new(typeof(Binder), nameof(Binder.BindIdentifier), prefix: nameof(FindParameter), postfix: nameof(ReadParameter)),
+        new(typeof(SourceMemberContainerTypeSymbol), nameof(SourceMemberContainerTypeSymbol.AfterMembersCompletedChecks), postfix: nameof(CheckDeclaration)),
+        new(typeof(DiagnosticsPass), nameof(DiagnosticsPass.IssueDiagnostics), postfix: nameof(CheckCalls)),
         new(typeof(DiagnosticsPass), nameof(DiagnosticsPass.VisitPropertyAccess), prefix: nameof(CheckPropertyAccess)),
         new(typeof(ExpressionLambdaRewriter), nameof(ExpressionLambdaRewriter.VisitPropertyAccess), prefix: nameof(ReadInExpressionTree)),
     ];
@@ -110,6 +134,32 @@ internal static partial class Patches
         new(typeof(Binder), nameof(Binder.ConstructNamedType), prefix: nameof(ConvertTypeArguments)),
         new(typeof(MethodSymbol), nameof(MethodSymbol.Construct), prefix: nameof(ConvertMethodArguments), overload: m => m.GetParameters()[0].ParameterType == typeof(ImmutableArray<TypeWithAnnotations>)),
         new(typeof(TypeMap), nameof(TypeMap.ConstructMapping), prefix: nameof(ConvertMappedArguments)),
+        new(typeof(AbstractTypeMap), nameof(AbstractTypeMap.SubstituteType), prefix: nameof(Substitute), overload: m => m.GetParameters()[0].ParameterType == typeof(TypeSymbol)),
+    ];
+
+    private static IEnumerable<Patch> SignaturePatches() =>
+    [
+        new(typeof(PEParameterSymbol), nameof(PEParameterSymbol.Create), prefix: nameof(BeforeReadingParameter), postfix: nameof(AfterReadingParameter), overload: m => m.GetParameters().Any(p => p.Name == "customModifiers")),
+        new(typeof(PEPropertySymbol), nameof(PEPropertySymbol.Create), postfix: nameof(ReadPropertyType)),
+        new(typeof(PEEventSymbol), nameof(PEEventSymbol.DoSignaturesMatch), prefix: nameof(CompareEventType)),
+        new(typeof(NullableTypeDecoder), nameof(NullableTypeDecoder.TransformType), prefix: nameof(ReadFieldType), overload: m => m.GetParameters().Length == 5),
+        new(typeof(PEFieldSymbol), nameof(PEFieldSymbol.GetConstantValue), prefix: nameof(ReadFieldValue)),
+    ];
+
+    private static IEnumerable<Patch> ConstantPatches() =>
+    [
+        new(typeof(ConstantValueUtils), nameof(ConstantValueUtils.GetAndValidateConstantValue), prefix: nameof(KeepCalculation)),
+        new(typeof(LocalRewriter), nameof(LocalRewriter.VisitExpressionImpl), prefix: nameof(ReadConstant)),
+        new(typeof(LocalRewriter), nameof(LocalRewriter.RewriteLocalDeclaration), prefix: nameof(LeaveOutConstant), overload: m => m.GetParameters().Any(p => p.Name == "localSymbol")),
+    ];
+
+    private static IEnumerable<Patch> PatternPatches() =>
+    [
+        new(typeof(Binder), nameof(Binder.BindExpressionForPatternContinued), prefix: nameof(BindPatternValue)),
+        new(typeof(DecisionDagBuilder), nameof(DecisionDagBuilder.MakeTestsForConstantPattern), prefix: nameof(TestConstant)),
+        new(typeof(DecisionDagBuilder), nameof(DecisionDagBuilder.MakeTestsAndBindingsForRelationalPattern), prefix: nameof(TestRelation)),
+        new(typeof(LocalRewriter.PatternLocalRewriter), nameof(LocalRewriter.PatternLocalRewriter.LowerEvaluation), prefix: nameof(LowerTest)),
+        new(typeof(SwitchBinder), nameof(SwitchBinder.BindGotoCaseOrDefault), prefix: nameof(GoToConstant)),
     ];
 
     private static IEnumerable<Patch> MessagePatches() =>
@@ -127,21 +177,31 @@ internal static partial class Patches
     ];
 
     /// <summary>A method of the compiler, and the methods of this class that run before or after it.</summary>
-    private sealed class Patch
+    internal sealed class Patch
     {
-        private readonly HarmonyMethod? _prefix, _postfix, _finalizer;
+        private readonly HarmonyMethod? _prefix, _postfix, _transpiler, _finalizer;
 
-        public Patch(Type type, string name, string? prefix = null, string? postfix = null, string? finalizer = null, Func<MethodInfo, bool>? overload = null)
+        public Patch(Type type, string name, string? prefix = null, string? postfix = null, string? finalizer = null, Func<MethodInfo, bool>? overload = null, Type? from = null, string? transpiler = null)
         {
             MethodInfo[] found = type.GetMethods(All).Where(m => m.Name == name && overload?.Invoke(m) != false).ToArray();
             Target = found is [{ } only] ? only : throw new MissingMethodException($"it has {found.Length} methods '{type.Name}.{name}' instead of one");
-            (_prefix, _postfix, _finalizer) = (Own(prefix), Own(postfix), Own(finalizer));
+            (_prefix, _postfix, _transpiler, _finalizer) = (Own(prefix), Own(postfix), Own(transpiler), Own(finalizer));
 
-            static HarmonyMethod? Own(string? name) => name is null ? null : new HarmonyMethod(typeof(Patches).GetMethod(name, All));
+            HarmonyMethod? Own(string? name) => name is null ? null : new HarmonyMethod((from ?? typeof(Patches)).GetMethod(name, All));
         }
 
         public MethodInfo Target { get; }
 
-        public void Apply(Harmony harmony) => harmony.Patch(Target, _prefix, _postfix, finalizer: _finalizer);
+        public void Apply(Harmony harmony)
+        {
+            try
+            {
+                harmony.Patch(Target, _prefix, _postfix, _transpiler, _finalizer);
+            }
+            catch (Exception e)
+            {
+                throw new InvalidOperationException($"{Target.DeclaringType!.Name}.{Target.Name}: {e.Message}", e);
+            }
+        }
     }
 }

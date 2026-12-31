@@ -9,7 +9,10 @@ namespace ConstGenerics.Rider;
 /// <summary>How a constant looks in code, as in <c>Constants.Display</c> of the compiler extension.</summary>
 internal static class ConstantText
 {
-    public static string? Of(IType? type) => Constants.TryDecode(type, out object value, out IType? enumType) ? Of(value, enumType) : null;
+    public static string? Of(IType? type) =>
+        Constants.TryDecode(type, out object value, out IType? enumType) ? Of(value, enumType)
+        : Calculations.IsCalculation(type) ? Calculations.Display(type!)
+        : null;
 
     public static string Of(object value, IType? enumType)
     {

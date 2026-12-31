@@ -10,6 +10,10 @@ namespace ConstGenerics;
 /// </summary>
 internal static class Values
 {
+    private const TypeCode I8 = TypeCode.SByte, U8 = TypeCode.Byte, I16 = TypeCode.Int16, U16 = TypeCode.UInt16;
+    private const TypeCode I32 = TypeCode.Int32, U32 = TypeCode.UInt32, I64 = TypeCode.Int64, U64 = TypeCode.UInt64;
+    private const TypeCode F32 = TypeCode.Single, F64 = TypeCode.Double, Dec = TypeCode.Decimal;
+
     /// <summary>The types in <c>Numbers.cs</c> of the runtime library.</summary>
     public static readonly Dictionary<TypeCode, string> Structs = new()
     {
@@ -35,6 +39,7 @@ internal static class Values
 
     /// <summary>The number or <c>string</c> with these digits, or null if there is none.</summary>
     /// <param name="name">The type in the runtime library, such as <c>Int</c>.</param>
+    /// <param name="digits">Its hexadecimal digits.</param>
     public static object? FromDigits(string name, string digits)
     {
         if (name == "Str")
@@ -49,28 +54,27 @@ internal static class Values
     /// <summary>The value of <c>default</c>.</summary>
     public static object Zero(TypeCode type) => FromBits(type, 0);
 
+    /// <summary>C#'s implicit conversions between numbers, for every value of the type.</summary>
+    public static bool Converts(TypeCode source, TypeCode target) => source switch
+    {
+        I8 => target is I16 or I32 or I64 or F32 or F64 or Dec,
+        U8 => target is I16 or U16 or I32 or U32 or I64 or U64 or F32 or F64 or Dec,
+        I16 => target is I32 or I64 or F32 or F64 or Dec,
+        U16 => target is I32 or U32 or I64 or U64 or F32 or F64 or Dec,
+        TypeCode.Char => target is U16 or I32 or U32 or I64 or U64 or F32 or F64 or Dec,
+        I32 => target is I64 or F32 or F64 or Dec,
+        U32 => target is I64 or U64 or F32 or F64 or Dec,
+        I64 or U64 => target is F32 or F64 or Dec,
+        F32 => target is F64,
+        _ => false,
+    };
+
     /// <summary>C#'s implicit conversions between numbers. A constant <c>int</c> also converts to a smaller type if it fits.</summary>
     /// <returns>Null if there is none.</returns>
     public static object? Convert(object value, TypeCode target)
     {
-        const TypeCode I8 = TypeCode.SByte, U8 = TypeCode.Byte, I16 = TypeCode.Int16, U16 = TypeCode.UInt16;
-        const TypeCode I32 = TypeCode.Int32, U32 = TypeCode.UInt32, I64 = TypeCode.Int64, U64 = TypeCode.UInt64;
-        const TypeCode F32 = TypeCode.Single, F64 = TypeCode.Double, Dec = TypeCode.Decimal;
-        bool converts = value switch
-        {
-            sbyte => target is I16 or I32 or I64 or F32 or F64 or Dec,
-            byte => target is I16 or U16 or I32 or U32 or I64 or U64 or F32 or F64 or Dec,
-            short => target is I32 or I64 or F32 or F64 or Dec,
-            ushort => target is I32 or U32 or I64 or U64 or F32 or F64 or Dec,
-            char => target is U16 or I32 or U32 or I64 or U64 or F32 or F64 or Dec,
-            int => target is I8 or U8 or I16 or U16 or U32 or U64 or I64 or F32 or F64 or Dec,
-            uint => target is I64 or U64 or F32 or F64 or Dec,
-            long => target is U64 or F32 or F64 or Dec,
-            ulong => target is F32 or F64 or Dec,
-            float => target is F64,
-            _ => false,
-        };
-        if (!converts)
+        bool isSmaller = (value is int && target is I8 or U8 or I16 or U16 or U32 or U64) || (value is long && target is U64);
+        if (!isSmaller && !Converts(TypeOf(value), target))
         {
             return null;
         }

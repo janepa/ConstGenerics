@@ -25,5 +25,8 @@ public class Matrix<int Rows, int Columns>
         return new(cells);
     }
 
+    /// <summary>The same matrix with a row of zeros below.</summary>
+    public Matrix<Rows + 1, Columns> AddRow() => new([.. _cells, .. new double[Columns]]);
+
     public override string ToString() => $"{Rows}x{Columns}: {string.Join(" ", _cells)}";
 }

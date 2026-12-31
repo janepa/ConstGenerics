@@ -31,6 +31,24 @@ public sealed class InstallationTests
     }
 }
 
+/// <summary>A version of the package that doesn't fit Visual Studio's compiler, and an update that does.</summary>
+public sealed class FailureTests
+{
+    [Fact]
+    public void UpdateAfterAFailure()
+    {
+        var solution = new SampleSolution("failure", SampleSolution.Toggled, SampleSolution.NoPackage);
+        solution.ReferencePackage(PackageReference.Failing);
+        Assert.Equal(0, Package.Run($"restore \"{solution.FullName}\"").ExitCode);
+        Package.MakeFail();
+        using var visualStudio = new VisualStudio(solution);
+        visualStudio.AssertErrors(solution.InToggledWithoutPackage);
+
+        solution.ReferencePackage(PackageReference.Updated); // without a restart
+        visualStudio.AssertErrors([]);
+    }
+}
+
 /// <summary>Opening a solution again, with the package and after it was removed.</summary>
 public sealed class ReopeningTests
 {

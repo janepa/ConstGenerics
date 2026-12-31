@@ -34,4 +34,10 @@ internal sealed class EditorSupportImplementation : IEditorSupport
         ServiceWorkspace.Repair(reason);
         HostWorkspaces.ParseAgainEverywhere(reason);
     }
+
+    public void TryAgainNextTime(string refreshFile)
+    {
+        Sessions.Watch();
+        Sessions.Add(refreshFile);
+    }
 }

@@ -13,6 +13,9 @@ internal interface IEditorSupport
 
     /// <summary>Has all files parsed again that were parsed before the compiler was patched.</summary>
     void Repair(string reason);
+
+    /// <summary>The compiler couldn't be extended. Has the project with this refresh file try again in the next session.</summary>
+    void TryAgainNextTime(string refreshFile);
 }
 
 /// <summary>Finds <c>ConstGenerics.Editor</c>, which is a separate assembly because it needs parts of Roslyn that only editors have.</summary>

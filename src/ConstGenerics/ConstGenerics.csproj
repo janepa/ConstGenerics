@@ -9,5 +9,9 @@
     <DebugType>embedded</DebugType>
     <PackageFolder>lib\net8.0</PackageFolder>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\Arithmetic.cs;..\Shared\Operator.cs;..\Shared\Values.cs;..\Shared\Names.cs" LinkBase="Shared" />
+  </ItemGroup>
+
 
 </Project>

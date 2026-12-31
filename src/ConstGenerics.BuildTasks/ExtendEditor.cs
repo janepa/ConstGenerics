@@ -66,10 +66,18 @@ public sealed class ExtendEditor : ITask
                     string name = $"{service.Id}-{service.StartTime.ToFileTimeUtc()}";
                     RememberProject(name);
                     string file = Path.Combine(Folder, name + ".asked");
-                    if (Asked.Add(name) && isOwner && !File.Exists(file))
+                    if (!isOwner || !Asked.Add($"{name} {Hook}"))
                     {
-                        File.WriteAllText(file, "");
-                        RuntimeConnection.RunStartupHook(service.Id, Hook);
+                        continue;
+                    }
+
+                    // An update may work where the version before has failed. The runtime can't load a second hook with the same
+                    // name, so the first one runs again, and finds the path of the new one at the end of the file.
+                    string[] before = File.Exists(file) ? File.ReadAllLines(file) : [];
+                    if (!before.Contains(Hook))
+                    {
+                        File.AppendAllText(file, Hook + "\n");
+                        RuntimeConnection.RunStartupHook(service.Id, before.FirstOrDefault() ?? Hook);
                         Log.Write($"asked {service.ProcessName} {service.Id}, {clock.ElapsedMilliseconds} ms");
                         DeleteOldFiles();
                     }

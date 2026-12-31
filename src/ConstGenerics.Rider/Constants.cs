@@ -104,8 +104,13 @@ internal static class Constants
     /// The type that stands for a constant as a value of the parameter's type, or null if C# has no implicit conversion:
     /// <c>5</c> for a <c>long</c> is <c>5L</c>, and for an <c>object</c> a boxed <c>5</c>.
     /// </summary>
-    public static IDeclaredType? ConvertTo(IPsiModule module, IType constant, IType target)
+    public static IType? ConvertTo(IPsiModule module, IType constant, IType target)
     {
+        if (Calculations.IsCalculation(constant))
+        {
+            return Calculations.ConvertTo(module, constant, target);
+        }
+
         if (!TryDecode(constant, out object value, out IType? enumType))
         {
             return null;
@@ -159,21 +164,23 @@ internal static class Constants
         return Values.Convert(value, number) is { } result ? Encode(module, result) : null;
     }
 
-    private static TypeCode CodeOf(IType? type) =>
+    public static TypeCode CodeOf(IType? type) =>
         type is IDeclaredType declared && declared.GetClrName().FullName is ['S', 'y', 's', 't', 'e', 'm', '.', .. var name] && Enum.TryParse(name, out TypeCode code)
             ? code
             : TypeCode.Empty;
 
-    private static IDeclaredType SystemType(IPsiModule module, TypeCode code) => TypeFactory.CreateTypeByCLRName("System." + code, module);
+    public static IDeclaredType SystemType(IPsiModule module, TypeCode code) => TypeFactory.CreateTypeByCLRName("System." + code, module);
 
-    private static IDeclaredType? Make(IPsiModule module, string name, params IType?[] arguments)
+    public static IDeclaredType? Make(IPsiModule module, string name, params IType?[] arguments)
     {
         string fullName = $"{Names.Namespace}.{name}{(arguments.Length == 0 ? "" : "`" + arguments.Length)}";
         return arguments.Contains(null) || TypeFactory.CreateTypeByCLRName(fullName, module).GetTypeElement() is not { } element ? null
             : TypeFactory.CreateType(element, EmptySubstitution.INSTANCE.Extend(element.TypeParameters, arguments!));
     }
 
-    private static bool IsInLibrary(ITypeElement element) => element.GetContainingType() is null && element.GetContainingNamespace().QualifiedName == Names.Namespace;
+    public static bool IsInLibrary(ITypeElement element) => element.GetContainingType() is null && element.GetContainingNamespace().QualifiedName == Names.Namespace;
+
+    public static IType[] ArgumentsOf(IType type) => ArgumentsOf((IDeclaredType)type, type.GetTypeElement()!);
 
     private static IType[] ArgumentsOf(IDeclaredType type, ITypeElement element)
     {

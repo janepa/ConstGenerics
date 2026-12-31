@@ -67,8 +67,12 @@ internal static partial class Patches
         return -1;
     }
 
-    private static TypeWithAnnotations MakeConstraint(AssemblySymbol library, Binder binder, TypeParameterSyntax syntax) =>
-        TypeWithAnnotations.Create(Constants.MakeInterface(library, BindParameterType(binder, syntax)));
+    /// <summary><c>IConst&lt;T&gt;</c>. That of <c>null</c> is <c>IConst&lt;T?&gt;</c>, so C# finds out by itself when there has to be a warning.</summary>
+    private static TypeWithAnnotations MakeConstraint(AssemblySymbol library, Binder binder, TypeParameterSyntax syntax)
+    {
+        bool isNullableEnabled = binder.AreNullableAnnotationsEnabled(syntax.VarianceKeyword);
+        return TypeWithAnnotations.Create(isNullableEnabled, Constants.Make(library, "IConst", TypeWithAnnotations.Create(isNullableEnabled, BindParameterType(binder, syntax))));
+    }
 
     // ---- The constraint: where N : struct, IConst<int>
 
@@ -137,7 +141,13 @@ internal static partial class Patches
     {
         try
         {
-            if (diagnostics.DiagnosticBag is not { } bag || FindDeclaration(__instance) is not { } declaration)
+            if (diagnostics.DiagnosticBag is not { } bag)
+            {
+                return;
+            }
+
+            CheckConstraints(__instance, bag);
+            if (FindDeclaration(__instance) is not { } declaration)
             {
                 return;
             }
@@ -153,7 +163,7 @@ internal static partial class Patches
             }
 
             found.Free();
-            if (__instance.ContainingSymbol is MethodSymbol { IsOverride: true } or MethodSymbol { ExplicitInterfaceImplementations.IsEmpty: false }
+            if (__instance.ContainingSymbol is MethodSymbol { IsOverride: true } or MethodSymbol { ExplicitInterfaceImplementations.IsDefaultOrEmpty: false }
                 && Constants.FindLibrary(__instance.DeclaringCompilation) is not null)
             {
                 TypeSymbol? original = FindConstraint(__instance);
@@ -170,33 +180,66 @@ internal static partial class Patches
 
     // ---- The value: N in an expression is N.Value
 
+    /// <summary>
+    /// The <c>N</c> of <c>Buffer&lt;int, N + 1&gt; Grow&lt;int N&gt;()</c>. In expressions outside of a body, C# doesn't look for the type parameters of
+    /// methods, and it needs to know the parameters of a primary constructor already.
+    /// </summary>
+    private static bool FindParameter(Binder __instance, SimpleNameSyntax node, ref BoundExpression __result)
+    {
+        if (!s_isInArgument || node is not IdentifierNameSyntax || __instance.IsInMethodBody
+            || __instance.BindNamespaceOrTypeOrAliasSymbol(node, BindingDiagnosticBag.Discarded, basesBeingResolved: null!, suppressUseSiteDiagnostics: true).Symbol is not TypeParameterSymbol parameter
+            || FindDeclaration(parameter) is null)
+        {
+            return true;
+        }
+
+        for (NamedTypeSymbol? type = __instance.ContainingType; type is not null && parameter.ContainingSymbol is NamedTypeSymbol owner && !ReferenceEquals(type, owner); type = type.ContainingType)
+        {
+            if (!type.GetMembers(node.Identifier.ValueText).IsEmpty)
+            {
+                return true;
+            }
+        }
+
+        __result = BoundNodes.Make<BoundTypeExpression>(node, /* aliasOpt: */ null, parameter);
+        return false;
+    }
+
     private static void ReadParameter(Binder __instance, SimpleNameSyntax node, BindingDiagnosticBag diagnostics, ref BoundExpression __result)
     {
-        if (__result is not BoundTypeExpression { Type: TypeParameterSymbol parameter } || FindDeclaration(parameter) is null)
+        if (__result is not BoundTypeExpression { Type: TypeParameterSymbol parameter } || FindDeclaration(parameter) is not { } declaration)
         {
             return;
         }
 
-        foreach (TypeWithAnnotations constraint in parameter.ConstraintTypesNoUseSiteDiagnostics)
+        if (FindInterface() is { } constraint)
         {
-            if (Constants.IsInterface(constraint.Type, out _))
-            {
-                var value = (PropertySymbol)((NamedTypeSymbol)constraint.Type).GetMembers("Value").Single();
-                __result = __instance.BindPropertyAccess(node, __result, value, diagnostics, LookupResultKind.Viable, hasErrors: false);
-                return;
-            }
+            var value = (PropertySymbol)constraint.GetMembers("Value").Single();
+            __result = __instance.BindPropertyAccess(node, __result, value, diagnostics, LookupResultKind.Viable, hasErrors: false);
+            return;
         }
 
         if (MissingLibrary.Check(__instance.Compilation, diagnostics, node.Location))
         {
             __result = __instance.BadExpression(node);
         }
+
+        NamedTypeSymbol? FindInterface()
+        {
+            // In where T : Matrix<N + 1>, C# is just finding out the constraints.
+            if (s_isInArgument && !__instance.IsInMethodBody && Constants.FindLibrary(__instance.Compilation) is { } library)
+            {
+                return (NamedTypeSymbol)MakeConstraint(library, __instance.Compilation.GetBinder(declaration), declaration).Type;
+            }
+
+            return parameter.ConstraintTypesNoUseSiteDiagnostics.Select(type => type.Type).FirstOrDefault(type => Constants.IsInterface(type, out _)) as NamedTypeSymbol;
+        }
     }
 
     // ---- In an expression tree: q.Where(x => x.Status == N)
 
     /// <summary>Whether this is the <c>N.Value</c> that <see cref="ReadParameter"/> has made of an <c>N</c>.</summary>
-    private static bool IsParameterValue(BoundPropertyAccess node) =>
+    internal static bool IsParameterValue(BoundPropertyAccess node) =>
         node is { ReceiverOpt: BoundTypeExpression { Type: TypeParameterSymbol }, PropertySymbol.ContainingType: { } type } && Constants.IsInterface(type, out _);
 
     /// <summary>C# doesn't allow static abstract members there. But <see cref="ReadInExpressionTree"/> will use another one.</summary>

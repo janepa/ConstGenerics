@@ -4,8 +4,10 @@ using System.Linq;
 using JetBrains.ReSharper.Psi;
 using JetBrains.ReSharper.Psi.CSharp;
 using JetBrains.ReSharper.Psi.CSharp.Impl.Tree;
+using JetBrains.ReSharper.Psi.CSharp.Resolve;
 using JetBrains.ReSharper.Psi.CSharp.Tree;
 using JetBrains.ReSharper.Psi.ExtensionsAPI.Caches2;
+using JetBrains.ReSharper.Psi.ExtensionsAPI.Resolve;
 using JetBrains.ReSharper.Psi.Resolve;
 using JetBrains.ReSharper.Psi.Resolve.Managed;
 using JetBrains.ReSharper.Psi.Tree;
@@ -166,7 +168,9 @@ internal static partial class EnginePatches
     /// The <c>int</c> of a parameter <c>int N</c> with this name around an expression. This only looks at the code, because Rider
     /// asks for the type of an expression while it finds out what its name means. Something closer can hide the parameter.
     /// </summary>
-    private static ITypeUsage? FindVisible(IReferenceExpression expression)
+    private static ITypeUsage? FindVisible(IReferenceExpression expression) => FindDeclaration(expression) is { } parameter ? FindTypeUsage(parameter) : null;
+
+    private static ITypeParameterDeclaration? FindDeclaration(IReferenceExpression expression)
     {
         if (expression.QualifierExpression is not null || expression.TypeArgumentList is not null)
         {
@@ -185,11 +189,30 @@ internal static partial class EnginePatches
             };
             if (parameters?.FirstOrDefault(p => p.DeclaredName == name) is { } parameter)
             {
-                return FindTypeUsage(parameter);
+                return parameter;
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// <c>void Take&lt;int A&gt;(Box&lt;A + 1&gt; box)</c>: for Rider, an expression in the signature of a method can't use the
+    /// parameters of the method.
+    /// </summary>
+    private static void PreResolvePostfix(object __instance, ref ResolveResultWithInfo __result)
+    {
+        try
+        {
+            if (__result.ResolveErrorType == CSharpResolveErrorType.PARAMETER_NOT_VALID_HERE && ((IReference)__instance).GetTreeNode() is IReferenceExpression expression
+                && FindDeclaration(expression) is { } parameter && FindTypeUsage(parameter) is not null)
+            {
+                __result = new ResolveResultWithInfo(__result.Result, ResolveErrorType.OK);
+            }
+        }
+        catch (Exception e) when (IsSwallowed(e))
+        {
+        }
     }
 
     private static void ExpressionTypePostfix(object __instance, ref IExpressionType __result)

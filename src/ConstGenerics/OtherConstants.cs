@@ -49,13 +49,13 @@ public readonly struct EnumConst<TEnum, TNumber, TConst> : IConst<TEnum>
 
 /// <summary><c>null</c>, or <c>default</c> of a type that has no other constants.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public readonly struct Default<T> : IConst<T>
+public readonly struct Default<T> : IConst<T?>
 {
     /// <inheritdoc/>
-    public static T Value
+    public static T? Value
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => default!;
+        get => default;
     }
 }
 

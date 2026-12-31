@@ -34,8 +34,28 @@ public sealed class ErrorTests
     [InlineData(/*lang=c#-test*/ "class A { Container<int, Limits.Missing> x; }", "CS0426 The type name 'Missing' does not exist in the type 'Limits'")]
     [InlineData(/*lang=c#-test*/ "class A { Container<int, 1 / 0> x; }", "CS0020 Division by constant zero")]
     [InlineData(/*lang=c#-test*/ "class A { Container<int, 2147483647 + 1> x; }", "CS0220 The operation overflows at compile time in checked mode")]
-    [InlineData(/*lang=c#-test*/ "class A<T, int N> { Buffer<T, N + 1> x; }", "CS0150 A constant value is expected")]
-    [InlineData(/*lang=c#-test*/ "class A<int N> { const int Copy = N; }", "CS0133 The expression being assigned to 'A<N>.Copy' must be constant")]
+    [InlineData(/*lang=c#-test*/ "class A<T, int N> { Buffer<T, N + Limits.NotConst> x; }", "CS0150 A constant value is expected")]
+    [InlineData(/*lang=c#-test*/ "class A<decimal N> { const decimal Copy = N; }", "CS0133 The expression being assigned to 'A<N>.Copy' must be constant")]
+    // null
+    [InlineData(/*lang=c#-test*/ "class A { object M() => new Container<object, null>(); }", "CS8625 Cannot convert null literal to non-nullable reference type.")]
+    [InlineData(/*lang=c#-test*/ "class A { object M() => new Container<string, default>(); }", "CS8625 Cannot convert null literal to non-nullable reference type.")]
+    [InlineData(/*lang=c#-test*/ "class A { static T Get<T, T V>() => V; object M() => Get<object, null>(); }", "CS8625 Cannot convert null literal to non-nullable reference type.")]
+    // Calculations
+    [InlineData(/*lang=c#-test*/ "class A<int N> { Buffer<int, N + 1> M() => new Buffer<int, N + 2>(); }", "CS0029 Cannot implicitly convert type 'Buffer<int, N + 2>' to 'Buffer<int, N + 1>'")]
+    [InlineData(/*lang=c#-test*/ "class A<int N> { Buffer<int, N / 0>? x; }", "CG0002 'N / 0' has no value: it divides by zero, or the result is too large for its type")]
+    [InlineData(/*lang=c#-test*/ "class A<int N> { Buffer<int, 10 / N> x = new(); static object M() => new A<0>(); }", "CG0002 'new A<0>()' uses '10 / 0', which has no value: it divides by zero, or the result is too large for its type")]
+    [InlineData(/*lang=c#-test*/ "class A<T, int N> : Buffer<T, N + 1> { }", "CG0006 'Buffer<T, N + 1>' has a calculated constant, so it can't be a base class or an interface")]
+    [InlineData(/*lang=c#-test*/ "class A(Buffer<int, A.Size> buffer) { public const int Size = 5; }", "CG0006 The primary constructor of 'A' can't use a constant of 'A' here. Move the constant to another class")]
+    // Patterns
+    [InlineData(/*lang=c#-test*/ "class A<int N> { int M(int v) { switch (v) { case N: return 1; case N: return 2; } return 0; } }", "CS8120 The switch case is unreachable. It has already been handled by a previous case or it is impossible to match.")]
+    [InlineData(/*lang=c#-test*/ "class A<int N> { bool M(string v) => v is N; }", "CS0029 Cannot implicitly convert type 'int' to 'string'")]
+    [InlineData(/*lang=c#-test*/ "class A<int N> { int M(int v) => v switch { N => 1 }; }", "CS8509 The switch expression does not handle all possible values of its input type (it is not exhaustive). For example, the pattern 'not N' is not covered.")]
+    // Recursion that never ends
+    [InlineData(/*lang=c#-test*/ "class A { static int F<int N>() => F<N + 1>(); }", "CG0007 'A.F<N + 1>()' never ends: it uses 'A.F<N + 2>()', which uses 'A.F<N + 3>()', and so on")]
+    [InlineData(/*lang=c#-test*/ "class A { static int Sum<int N>() => N == 0 ? 0 : N + Sum<N - 1>(); int M() => Sum<-1>(); }", "CG0007 'A.Sum<-1>()' never ends: it uses 'A.Sum<-2>()', which uses 'A.Sum<-3>()', and so on")]
+    [InlineData(/*lang=c#-test*/ "class Matrix<int R> { Matrix<R + 1> Taller { get; } = new(); }", "CG0007 'new Matrix<R + 1>()' never ends: it uses 'new Matrix<R + 2>()', which uses 'new Matrix<R + 3>()', and so on")]
+    [InlineData(/*lang=c#-test*/ "class A<int N> { static int Count = A<N + 1>.Count + 1; }", "CG0007 'the static fields of A<N + 1>' never ends: it uses 'the static fields of A<N + 2>', which uses 'the static fields of A<N + 3>', and so on")]
+    [InlineData(/*lang=c#-test*/ "class A<int N> : A<N + 1> { }", "CS0146 Circular base type dependency involving 'A<N + 1>' and 'A<N>'")]
     // Other
     [InlineData(/*lang=c#-test*/ "class A { Buffer<int> x; }", "CS0305 Using the generic type 'Buffer<T, Size>' requires 2 type arguments")]
     [InlineData(/*lang=c#-test*/ "class A { void M() { Container<int, 5> a = new Container<int, 6>(); } }", "CS0029 Cannot implicitly convert type 'Container<int, 6>' to 'Container<int, 5>'")]

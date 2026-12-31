@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
@@ -17,8 +18,11 @@ internal sealed class RandomProgram
     /// <summary>A constant and ways to write it. The first is the one for ordinary C#.</summary>
     private sealed record Constant(string Type, params string[] Spellings);
 
-    /// <summary>An argument: a constant in one of its spellings, or a parameter that is passed on.</summary>
-    private sealed record Argument(Constant? Constant, string Text);
+    /// <summary>
+    /// An argument: a constant in one of its spellings, a parameter that is passed on, or a calculation with the <c>int</c>
+    /// parameter <c>Source</c>.
+    /// </summary>
+    private sealed record Argument(Constant? Constant, string Text, string? Source = null, Func<int, Constant>? Calculate = null);
 
     private sealed record Parameter(string Type, string Name);
 
@@ -69,6 +73,21 @@ internal sealed class RandomProgram
         new("Color", "Color.Red", "0", "default", "default(Color)"),
     ];
 
+    /// <summary>Calculations with an <c>int</c> parameter that fit all of its values.</summary>
+    private static readonly (string Type, string Text, Func<int, Constant> Calculate)[] Calculations =
+    [
+        ("int", "{0} & 3", n => Int(n & 3)),
+        ("int", "{0} ^ 1", n => Int(n ^ 1)),
+        ("int", "{0} / 2", n => Int(n / 2)),
+        ("int", "{0} % 3 + 1", n => Int(n % 3 + 1)),
+        ("int", "K.Five - {0} % 5", n => Int(5 - n % 5)),
+        ("int", "({0} > 4 ? 5 : {0})", n => Int(n > 4 ? 5 : n)),
+        ("int", "~{0}", n => Int(~n)),
+        ("long", "{0} + 1L", n => new("long", $"{n + 1L}L")),
+        ("bool", "({0} > 4)", n => new("bool", n > 4 ? "true" : "false")),
+        ("bool", "({0} == 5)", n => new("bool", n == 5 ? "true" : "false")),
+    ];
+
     private static readonly string[] Types = [.. Constants.Select(c => c.Type).Distinct()];
 
     private readonly Random _random;
@@ -109,7 +128,7 @@ internal sealed class RandomProgram
     {
         Parameter[] parameters = MakeParameters();
         var made = new Template($"C{++_names}", parameters);
-        Code? parent = _classes.Count > 0 && Chance(30) ? Use(Pick(_classes), parameters) : null;
+        Code? parent = _classes.Count > 0 && Chance(30) ? Use(Pick(_classes), parameters, canCalculate: false) : null;
         string kind = parent is null ? "virtual" : "override";
         string number = Number(parameters, [], 3), text = TextOf(parameters, [], 3), simple = Number(parameters, [], 0), length = Number(parameters);
         Code run = Statements(parameters, 4, depth: 2);
@@ -140,16 +159,33 @@ internal sealed class RandomProgram
     private Parameter[] MakeParameters() => [.. Enumerable.Range(0, _random.Next(1, 4)).Select(_ => new Parameter(Chance(40) ? "int" : Pick(Types), $"N{++_names}"))];
 
     /// <summary><c>C1&lt;5, N2&gt;</c></summary>
-    private Code Use(Template template, Parameter[] visible)
+    private Code Use(Template template, Parameter[] visible, bool canCalculate = true)
     {
-        Argument[] arguments = MakeArguments(template, visible);
+        Argument[] arguments = MakeArguments(template, visible, canCalculate);
         return writer => writer.Use(template, arguments);
     }
 
-    private Argument[] MakeArguments(Template template, Parameter[] visible) =>
+    private static Constant Int(int value) => new("int", value switch
+    {
+        int.MaxValue => "int.MaxValue",
+        int.MinValue => "int.MinValue",
+        < 0 => $"({value})",
+        _ => $"{value}",
+    });
+
+    private Argument[] MakeArguments(Template template, Parameter[] visible, bool canCalculate = true) =>
     [
         .. template.Parameters.Select(parameter =>
         {
+            Parameter[] numbers = [.. visible.Where(v => v.Type == "int")];
+            var calculations = Calculations.Where(c => c.Type == parameter.Type).ToArray();
+            if (canCalculate && numbers.Length > 0 && calculations.Length > 0 && Chance(35))
+            {
+                string source = Pick(numbers).Name;
+                (_, string text, Func<int, Constant> calculate) = Pick(calculations);
+                return new Argument(null, string.Format(CultureInfo.InvariantCulture, text, source), source, calculate);
+            }
+
             Parameter[] fitting = [.. visible.Where(v => v.Type == parameter.Type)];
             if (fitting.Length > 0 && Chance(50))
             {
@@ -173,6 +209,18 @@ internal sealed class RandomProgram
     {
         string name = $"v{++_names}", number = Number(visible, numbers, 2), condition = Condition(visible, numbers, 2), text = TextOf(visible, numbers, 2);
         Code inner = depth > 0 ? Statements(visible, 2, depth - 1, [.. numbers, name]) : _ => "";
+        Parameter[] whole = [.. visible.Where(v => v.Type == "int")];
+        if (whole.Length > 0 && Chance(20))
+        {
+            string constant = Pick(whole).Name;
+            return _random.Next(3) switch
+            {
+                0 => writer => $"o.Append({writer.Is(number, constant)}); ",
+                1 => writer => $"o.Append({number} switch {{ {writer.Case(constant)} => 1, > 3 => 2, _ => 3 }}); ",
+                _ => writer => $"{{ {writer.Const}int {name} = {constant} & 7; {inner(writer)}o.Append({name}); }} ",
+            };
+        }
+
         switch (_random.Next(depth > 0 ? 14 : 8))
         {
             case 0:
@@ -284,6 +332,15 @@ internal sealed class RandomProgram
         public abstract string Use(Template template, Argument[] arguments);
 
         public abstract string Call(Template method, Argument[] arguments, bool isInferred);
+
+        /// <summary><c>const</c>, where only const generics allow it.</summary>
+        public abstract string Const { get; }
+
+        /// <summary>Whether a number is the constant of a parameter.</summary>
+        public abstract string Is(string number, string parameter);
+
+        /// <summary>The start of an arm for the constant of a parameter.</summary>
+        public abstract string Case(string parameter);
     }
 
     private sealed class ConstGenericsWriter : Writer
@@ -294,6 +351,12 @@ internal sealed class RandomProgram
         public override string Use(Template template, Argument[] arguments) => $"{template.Name}<{string.Join(", ", arguments.Select(a => a.Text))}>";
 
         public override string Call(Template method, Argument[] arguments, bool isInferred) => isInferred ? method.Name : Use(method, arguments);
+
+        public override string Const => "const ";
+
+        public override string Is(string number, string parameter) => $"({number} is {parameter})";
+
+        public override string Case(string parameter) => parameter;
     }
 
     /// <summary>Writes a class or a method for each set of constants, when the code first uses it.</summary>
@@ -324,8 +387,8 @@ internal sealed class RandomProgram
 
         public override string Use(Template template, Argument[] arguments)
         {
-            Constant[] constants = [.. arguments.Select(a => a.Constant ?? _values[a.Text])];
-            string key = $"{template.Name}|{string.Join("|", constants.Select(c => Array.IndexOf(Constants, c)))}";
+            Constant[] constants = [.. arguments.Select(a => a.Constant ?? a.Calculate?.Invoke(NumberOf(_values[a.Source!])) ?? _values[a.Text])];
+            string key = $"{template.Name}|{string.Join("|", constants.Select(c => $"{c.Type} {c.Spellings[0]}"))}";
             if (!_names.TryGetValue(key, out string? name))
             {
                 _names[key] = name = $"{template.Name}_{_names.Count}";
@@ -336,5 +399,18 @@ internal sealed class RandomProgram
         }
 
         public override string Call(Template method, Argument[] arguments, bool isInferred) => Use(method, arguments);
+
+        public override string Const => "";
+
+        public override string Is(string number, string parameter) => $"({number} == {parameter})";
+
+        public override string Case(string parameter) => $"var same when same == {parameter}";
+
+        private static int NumberOf(Constant constant) => constant.Spellings[0] switch
+        {
+            "int.MaxValue" => int.MaxValue,
+            "int.MinValue" => int.MinValue,
+            var text => int.Parse(text.Trim('(', ')'), CultureInfo.InvariantCulture),
+        };
     }
 }

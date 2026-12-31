@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
 using HarmonyLib;
+using JetBrains.Metadata.Reader.API;
 using JetBrains.ReSharper.Feature.Services.Daemon;
 using JetBrains.ReSharper.Feature.Services.CodeCompletion.Infrastructure.LookupItems;
 using JetBrains.ReSharper.Feature.Services.CSharp.CodeCompletion.Infrastructure;
@@ -28,6 +29,7 @@ using JetBrains.ReSharper.Psi.ExtensionsAPI.Caches2;
 using JetBrains.ReSharper.Psi.ExtensionsAPI.Resolve;
 using JetBrains.ReSharper.Psi.ExtensionsAPI.Tree;
 using JetBrains.ReSharper.Psi.Impl.Caches2;
+using JetBrains.ReSharper.Psi.Impl.Reflection2;
 using JetBrains.ReSharper.Psi.Modules;
 using JetBrains.ReSharper.Psi.Parsing;
 using JetBrains.ReSharper.Psi.Resolve;
@@ -44,6 +46,7 @@ namespace ConstGenerics.Rider;
 /// <item>how it reads <c>int Size</c> and <c>Buffer&lt;byte, 256&gt;</c> (<c>Parsing.cs</c>, <c>OutdatedFiles.cs</c>);</item>
 /// <item>which type a constant stands for (<c>Arguments.cs</c>);</item>
 /// <item>the constraints and the value of a parameter <c>int Size</c> (<c>Parameters.cs</c>);</item>
+/// <item>calculations such as <c>Size + 1</c>, and <c>Size</c> in patterns (<c>Calculations.cs</c>, <c>Patterns.cs</c>);</item>
 /// <item>how it shows types and constants (<c>Display.cs</c>);</item>
 /// <item>the errors and warnings it shows (<c>FalseErrors.cs</c>).</item>
 /// </list>
@@ -138,6 +141,16 @@ internal static partial class EnginePatches
         Add<IExpressionType>(typeof(ReferenceExpressionStub), "CalculateExpressionTypeAux", [typeof(IResolveContext)], nameof(ExpressionTypePostfix));
         Add<IQualifierWithTypeElement>(typeof(ReferenceExpressionStub), "AsQualifier", [typeof(IResolveContext)], nameof(QualifierPostfix));
 
+        Add<ResolveResultWithInfo>(typeof(ReferenceExpressionReference), "PreResolve", [typeof(IResolveContext), typeof(ISymbolTable)], nameof(PreResolvePostfix));
+
+        // Calculations and patterns: Matrix<Rows + 1, Columns>, value is Size
+        Add<IType>(typeof(JetBrains.ReSharper.Psi.Impl.Resolve.SubstitutionImpl), "ApplyToDeclaredType", [typeof(IDeclaredType)], nameof(SubstitutePostfix));
+        Add<ITypeParameter>(typeof(DeclaredTypeFromReflectionTypeParameter), "GetTypeElementInternal", [typeof(ReflectionTypeParameterType)], nameof(CompiledParameterPostfix));
+        Add<ReflectionType>(typeof(ReflectionTypeBuilder), "CreateTypeParameterType", [typeof(IMetadataTypeParameterReferenceType)], nameof(UnknownParameterPrefix));
+        Add<ReflectionType>(typeof(ReflectionTypeBuilder), "Create", [typeof(IMetadataType)], nameof(CompiledTypePrefix));
+        Add<ConstantOrTypePatternKind>(typeof(ConstantOrTypePattern), "GetKind", [typeof(IResolveContext), typeof(bool?)], nameof(PatternKindPrefix));
+        Add<IType>(typeof(ConstantOrTypePattern), "GetPatternType", [typeof(IResolveContext)], nameof(PatternTypePrefix));
+
         // Inspections that expect a name in each type
         Add<IBuiltInTypeReferenceStyleSuggestion>(typeof(BuiltInTypeReferenceStyleInspector), "TrySuggest", [typeof(ITreeNode), typeof(IContextBoundSettingsStore), typeof(IEnumerable<ICodeStyleAdviser>)], nameof(StylePrefix));
         Add<bool>(typeof(PreUnsafeEvolutionUnsafeContextCheckingStageProcess), "VisitUserTypeUsage", [typeof(IUserTypeUsage), typeof(IHighlightingConsumer)], nameof(UnsafePrefix));
@@ -167,11 +180,18 @@ internal static partial class EnginePatches
         foreach (var step in plan)
         {
             var patch = new HarmonyMethod(typeof(EnginePatches).GetMethod(step.Patch, Declared));
-            harmony.Patch(
-                step.Method,
-                prefix: step.Patch.EndsWith("Prefix", StringComparison.Ordinal) ? patch : null,
-                postfix: step.Patch.EndsWith("Postfix", StringComparison.Ordinal) ? patch : null,
-                finalizer: step.Patch.EndsWith("Finalizer", StringComparison.Ordinal) ? patch : null);
+            try
+            {
+                harmony.Patch(
+                    step.Method,
+                    prefix: step.Patch.EndsWith("Prefix", StringComparison.Ordinal) ? patch : null,
+                    postfix: step.Patch.EndsWith("Postfix", StringComparison.Ordinal) ? patch : null,
+                    finalizer: step.Patch.EndsWith("Finalizer", StringComparison.Ordinal) ? patch : null);
+            }
+            catch (Exception e)
+            {
+                throw new InvalidOperationException($"{step.Patch} can't change {step.Name}: {e.Message}", e);
+            }
         }
 
         return null;

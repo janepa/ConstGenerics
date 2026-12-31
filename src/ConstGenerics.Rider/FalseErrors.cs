@@ -33,6 +33,12 @@ internal static partial class EnginePatches
 
         // Buffer<byte, Limits.Max>, Container<int, default>
         TypeExpectedError { Reference: { } reference } => IsConstant(reference.Resolve().DeclaredElement) && reference.GetTreeNode().Parent is IUserTypeUsage { Parent: ITypeArgumentList },
+        // case N:, value is N + 1, const int Next = N + 1;
+        ConstantPatternExpressionIsNotConstantError e => IsCalculated(e.ConstantExpression),
+        ConstantInitializerIsNotConstantError e => IsCalculated(e.Initializer),
+        ConstantGotoCaseValueExpectedError e => IsCalculated(e.Statement.ValueExpression),
+        PatternAlreadyHandledByPreviousArmError e => HasCalculatedPattern(e.Pattern),
+        SwitchCaseAlreadyCoveredByPreviousCaseError e => HasCalculatedPattern(e.Label),
         DefaultLiteralWithNoTargetTypeError e => e.DefaultLiteralExpression.Parent is IUserTypeUsage,
 
         // WrongConstants has an error of its own for these, which doesn't talk about the types of the runtime library

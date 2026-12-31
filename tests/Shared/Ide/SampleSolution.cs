@@ -17,6 +17,9 @@ internal sealed class SampleSolution
     /// <summary>An application that uses the library, which a test debugs (WinExe: without a window).</summary>
     public const string Started = "Started";
 
+    /// <summary>Uses a library that was built before: <see cref="Binary"/>.</summary>
+    public const string Compiled = "Compiled";
+
     /// <summary>All kinds of declarations, constants and uses, without a mistake.</summary>
     public const string Everything = "Everything";
 
@@ -39,6 +42,18 @@ internal sealed class SampleSolution
     public const string Edited = "Edited";
 
     private const string Reference = "<PackageReference Include=\"ConstGenerics\" Version=\"$(PackageUnderTest)\" />";
+
+    /// <summary>Isn't in the solution. In the compiled code, <c>Rows + 1</c> isn't in the types that .NET sees.</summary>
+    private const string Binary = /*lang=c#-test*/ """
+        namespace Binary;
+
+        public class Grid<int Rows, int Columns>
+        {
+            public Grid<Rows, Columns * 2>? Wide;
+            public Grid<Rows + 1, Columns> AddRow() => new();
+            public int Join(Grid<Rows + 1, Columns> taller, int extra) => Rows + extra;
+        }
+        """;
 
     private static readonly Dictionary<string, (string Items, string File, string Code)> Projects = new()
     {
@@ -79,8 +94,20 @@ internal sealed class SampleSolution
                     object text = new Container<object, "text">().Get();
                     _buffer = new();
                     int sum = Tools.Twice<21>() + _buffer.Length + new Container<int, 'm'>().Get();
-                    Console.WriteLine($"{code} {text} {sum} {new Container<string, null>().Get()}"); // stop here
+                    Console.WriteLine($"{code} {text} {sum} {new Container<string?, null>().Get()}"); // stop here
                 }
+            }
+            """),
+        [Compiled] = (Reference + "<Reference Include=\"../Binary/bin/Debug/net11.0/Binary.dll\" />", "Compiled.cs", /*lang=c#-test*/ """
+            using Binary;
+
+            public static class Uses
+            {
+                public static Grid<3, 2> Taller() => new Grid<2, 2>().AddRow();
+                public static Grid<4, 2> TwoMore() => new Grid<2, 2>().AddRow().AddRow();
+                public static Grid<N + 1, 4>? Wide<int N>() => new Grid<N, 2>().AddRow().Wide;
+                public static int Joined() => new Grid<2, 2>().Join(new Grid<3, 2>(), 5);
+                public static Grid<4, 2> Wrong() => new Grid<2, 2>().AddRow(); //! error
             }
             """),
         [Everything] = (Reference, "Everything.cs", /*lang=c#-test*/ """
@@ -186,7 +213,7 @@ internal sealed class SampleSolution
 
                     return
                     [
-                        Handler.Handle(response), response.IsError, product, SizeOf(a), Twice<21>(), Twice<'m'>(), Same<string, "v">(), Same<object, null>(),
+                        Handler.Handle(response), response.IsError, product, SizeOf(a), Twice<21>(), Twice<'m'>(), Same<string, "v">(), Same<object?, null>(),
                         Add<5>(10), 5.Shift<7>(), ((Func<int>)Twice<4>)(), ((Scale<10>)(x => x * 10))(3), Counter<1>.Next() + Counter<2>.Next(),
                         new Outer<2>.Inner<3>().Product, new Size<5>().Number, new Named<"x", 1>(2).Text, ((IVersioned<7>)new Versioned()).Version, new Derived().Info(),
                         new Reference<string, 5>().P, new Parts<5>().P, new Planned<DayOfWeek.Friday>().Text, new Marked<5>().P, same, sum, kind,
@@ -201,17 +228,22 @@ internal sealed class SampleSolution
 
             public class Container<T, T Value> { public T Get() => Value; }
             public class Response<T, int Status> { public int Code => Status; }
+            public class Matrix<int Rows, int Columns> { public Matrix<Rows + 1, Columns> AddRow() => new(); }
+            public class Grown<int N> : Response<int, N + 1>; //! error
 
             public class Mistakes
             {
                 public Container<int, 400>? Fine;
                 public Container<int, "text">? Text; //! error
                 public Container<int, null>? Null; //! error
+                public Container<object, null>? OnlyAWarning;
                 public Container<byte, 256>? TooBig; //! error
                 public Response<int, int>? Type; //! error
                 public List<5>? List; //! error
                 public Container<string, "a" + "b">? AlsoFine;
                 public Container<int, 5> Other = new Container<int, 6>(); //! error
+                public Matrix<3, 2> Taller = new Matrix<2, 2>().AddRow();
+                public Matrix<4, 2> NotTaller = new Matrix<2, 2>().AddRow(); //! error
             }
             """),
         [NoPackage] = ("", "NoPackage.cs", /*lang=c#-test*/ """
@@ -282,12 +314,25 @@ internal sealed class SampleSolution
             File.WriteAllText(PathOf(project, file), code);
         }
 
+        if (_projects.Contains(Compiled))
+        {
+            Directory.CreateDirectory(Path.Combine(_folder, "Binary"));
+            WriteProject("Binary", Reference);
+            File.WriteAllText(PathOf("Binary", "Binary.cs"), Binary);
+            Run($"build \"{PathOf("Binary", "Binary.csproj")}\"");
+        }
+
         FullName = Path.Combine(_folder, "Samples.slnx");
         File.WriteAllText(FullName, $"<Solution>{string.Concat(_projects.Select(p => $"<Project Path=\"{p}/{p}.csproj\" />"))}</Solution>");
-        (int exitCode, string output) = Package.Run($"restore \"{FullName}\"");
-        if (exitCode != 0)
+        Run($"restore \"{FullName}\"");
+
+        static void Run(string arguments)
         {
-            throw new InvalidOperationException(output);
+            (int exitCode, string output) = Package.Run(arguments);
+            if (exitCode != 0)
+            {
+                throw new InvalidOperationException(output);
+            }
         }
     }
 
@@ -312,6 +357,7 @@ internal sealed class SampleSolution
     {
         PackageReference.Installed => Reference,
         PackageReference.Updated => Reference.Replace("$(PackageUnderTest)", Package.UpdatedVersion),
+        PackageReference.Failing => Reference.Replace("$(PackageUnderTest)", Package.FailingVersion),
         PackageReference.CommentedOut => $"<!-- {Reference} -->",
         _ => "",
     });
@@ -334,6 +380,9 @@ internal enum PackageReference
 {
     Installed,
     Updated,
+
+    /// <summary>A version that can't extend the compiler: see <see cref="Package.MakeFail"/>.</summary>
+    Failing,
     CommentedOut,
     Removed,
 }

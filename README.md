@@ -84,7 +84,7 @@ The type of the constant can be a parameter too:
 Console.WriteLine(new Setting<int, 400>().Get());
 Console.WriteLine(new Setting<object, 12.5f>().Get());
 Console.WriteLine(new Setting<string, "text">().Get());
-Console.WriteLine(new Setting<object, null>().Get());
+Console.WriteLine(new Setting<object?, null>().Get());
 Console.WriteLine(new Setting<int, default>().Get());
 
 public class Setting<T, T Value>
@@ -185,7 +185,24 @@ Write the type of the constant before the name: `<int N>`. This works for classe
 
 In the type or method, `N` is a value of that type. You can use it in any expression, for example as the size of an array. It isn't a type.
 
-The type of the constant is a single name. For `int?` or `System.DayOfWeek`, use a parameter for the type too (`<T, T Value>`), or add a `using`.
+It also works where C# asks for a constant: in a `case`, in patterns and as the value of a `const`. [Attributes](#limitations) are the exception.
+
+```csharp
+public class Protocol<int Version>
+{
+    private const int Next = Version + 1;
+
+    public string Compare(int other) => other switch
+    {
+        Version => "the same",
+        Next => "one newer",
+        < Version => "older",
+        _ => "much newer",
+    };
+}
+```
+
+The type of the constant is a single name. For `int?`, `string?` or `System.DayOfWeek`, use a parameter for the type too (`<T, T Value>`), or add a `using`.
 
 ```csharp
 public interface IVersioned<int V> { int Version => V; }
@@ -229,18 +246,68 @@ public class Packet
 
 Comparisons, `&&`, `||` and `? :` need parentheses, because their `<`, `>` and `?` could also belong to the types.
 
+### Calculations with parameters
+
+An argument can also be calculated from parameters. The compiler knows the result as soon as it knows the parameters:
+
+```csharp
+Grid<3, 2> taller = new Grid<2, 2>().AddRow();
+// Grid<4, 2> wrong = new Grid<2, 2>().AddRow();       // error: it's a Grid<3, 2>
+
+public class Grid<int Rows, int Columns>
+{
+    public Grid<Rows + 1, Columns> AddRow() => new();
+    public Grid<Rows, Columns * 2> Widen() => new();
+}
+```
+
+You can use the same operators as in other arguments, also with `string`, `bool` and enums. The compiler simplifies calculations with integers, so `Rows + 1 + 1`, `2 + Rows` and `Rows + 2` are the same type.
+
+A type or method can use itself with another constant. This is calculated while the program compiles or runs, one step at a time:
+
+```csharp
+public static class Numbers
+{
+    public static int Sum<int N>() => N == 0 ? 0 : N + Sum<N - 1>();
+
+    public static int FortyFive => Sum<9>();
+    // public static int Endless => Sum<-1>();       // error CG0007: this never ends
+}
+```
+
+The compiler follows such calls up to 10,000 steps, then it reports an error. It can't do that if a call depends on a value that is only known when the program runs. A recursion like that ends with a stack overflow if it never stops, as in ordinary C#.
+
+A property that calls `new()` for itself never ends either, so create the value when it's needed:
+
+```csharp
+public class Tower<int Floors>
+{
+    private Tower<Floors + 1>? _higher;
+    public Tower<Floors + 1> Higher => _higher ??= new();       // not { get; } = new();
+}
+```
+
+### Equal constants
+
 What counts is the value: `Setting<int, 'm'>`, `Setting<int, 109>` and `Setting<int, 100 + 9>` are the same type. `Setting<object, 5>` and `Setting<object, 5L>` are different types, because an `int` isn't a `long`.
+
+### `null`
+
+`null` needs a type that allows it, as everywhere in C#. `Setting<int, null>` is an error, and `Setting<object, null>` gives warning CS8625 if nullable reference types are on. Write `Setting<int?, null>` and `Setting<object?, null>`.
 
 ## Libraries
 
 A library can have const generics in its public types. A project that uses such a library gets the syntax too, because NuGet also passes the package on. If you'd rather not pass it on, set `PrivateAssets="all"` on the reference to ConstGenerics, and also reference it in the projects that need the syntax.
 
-Without the package, other code sees the types that stand for the constants (see [How it works](#how-it-works)). So do reflection, stack traces and `typeof(…).Name`.
+Without the package, other code sees the types that stand for the constants (see [How it works](#how-it-works)). So do reflection, stack traces and `typeof(…).Name`. A calculated type in a signature, such as the `Matrix<Rows + 1, Columns>` of `AddRow()`, is an `object` for them.
 
 ## Limitations
 
-- `N` is a value, not a constant expression. So `case N:`, `const int Copy = N;` and `[Attribute(N)]` don't compile.
-- You can pass on a parameter as it is (`Matrix<Rows, Other>`), but you can't calculate with it: `Matrix<Rows + 1, Other>` gives error CS0150.
+- `[Attribute(N)]` doesn't compile, because .NET stores the value of an attribute only once for all constants. For the same reason, `const decimal Copy = N;` doesn't compile. All other types do.
+- A calculation such as `Rows + 1` can't be in a base class, an interface or a constraint, and a field can't have the type of a struct with one. The error is CG0006. Fields of classes are fine. The members of a `ref struct` can't use calculations either.
+- C# infers `N` from a `Matrix<N, 2>`, but not from a `Matrix<N + 1, 2>`. Write the constant there: `Shrink<2>(matrix)`.
+- C# can't know that `case N:` and `case 5:` are the same for `N` = 5. The first one that fits counts.
+- The first use of a calculated type takes longer, because the program looks up the type when it runs. It hasn't been tested with Native AOT.
 - A type has one body for all constants. There's nothing like template specialization in C++. Use `if (N == 404)`, overloads or derived classes.
 - In an expression, don't write a space before the `<` of a constant: `Tools.Twice <5>()` is read as a comparison. Without spaces it's the other way round: the two comparisons in `F(a<9, b>(2))` are read as type arguments, as C# already does with `F(a<c, b>(2))`. Write `a < 9`.
 - Two types with the same name need a different number of parameters, as always in C#. So there can't be both `A<int N>` and `A<string S>`.
@@ -254,6 +321,8 @@ Without the package, other code sees the types that stand for the constants (see
 | CG0003 | Error | The project targets a framework older than .NET 8. Target .NET 8 or later |
 | CG0004 | Error | The package didn't find the C# compiler of the .NET SDK, so it can't start it. The message shows where it looked |
 | CG0005 | Error | Only in Rider: its [plugin](#jetbrains-rider) doesn't run yet. The message says what to do, usually to restart Rider and accept the plugin |
+| CG0006 | Error | A [calculated constant](#calculations-with-parameters) such as `Rows + 1` can't be used here. The message says why. See [Limitations](#limitations) |
+| CG0007 | Error | A [recursion](#calculations-with-parameters) never ends: `'Sum<-1>()' never ends`. Add a condition that ends it, or start with another constant. Rider only shows this when you build |
 
 ## Settings
 

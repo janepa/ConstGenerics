@@ -29,6 +29,19 @@ public sealed class HoverTests
     [InlineData("class A<int N> { void M() { Tools.$$Twice<21>(); } }", "int Tools.Twice<21>()")]
     [InlineData("class A<int N> { A<$$Max> a; const int Max = 5; }", "(constant) int A<N>.Max = 5")]
     [InlineData("class A<int N> { A<2 * $$Max> a; const int Max = 5; }", "(constant) int A<N>.Max = 5")]
+    [InlineData("class A<int N> { A<$$N + 1> a; }", "N in A<int N>")]
+    [InlineData("class A<int N> { A<N + 1> $$a; }", "(field) A<N + 1> A<N>.a")]
+    [InlineData("class A<int N> { A<$$N + 1> M() => new(); }", "N in A<int N>")]
+    [InlineData("class A<int N> { A<$$K + 1> M<int K>() => new(); }", "K in A<int N>.M<int K>")]
+    [InlineData("class A<int N> { A<N + 1> M() => $$new(); }", "A<N + 1>.A()")]
+    [InlineData("class A<int N> { A<N + 1> M() => new(); void K() { new A<5>().$$M(); } }", "A<6> A<5>.M()")]
+    [InlineData("class A<int N> { void M(int v) { switch (v) { case $$N: break; } } }", "N in A<int N>")]
+    [InlineData("class A<int N> { bool M(int v) => v is $$N; }", "N in A<int N>")]
+    [InlineData("class A<int N> { bool M(int v) => v is > $$N; }", "N in A<int N>")]
+    [InlineData("class A<int N> { int M(int v) => v switch { $$N => 1, _ => 0 }; }", "N in A<int N>")]
+    [InlineData("class A<int N> { bool M(int v) => v is $$Two; const int Two = N * 2; }", "(constant) int A<N>.Two = N * 2")]
+    [InlineData("class A<int N> { void M() { const int $$Two = N * 2; } }", "(local constant) int Two = N * 2")]
+    [InlineData("class A<int N> { const int Two = N * 2; int M() => A<5>.$$Two; }", "(constant) int A<5>.Two = N * 2")]
     public async Task Shows(string code, string expected)
     {
         int position = code.IndexOf("$$", StringComparison.Ordinal);

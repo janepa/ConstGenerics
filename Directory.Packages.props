@@ -6,6 +6,8 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
     <!-- Run-time patching of the compiler. 3.0 is the first with .NET 11 support. -->
     <PackageVersion Include="Lib.Harmony" Version="3.0.0-rc.10" />
+    <!-- Classes that are made at run time. .NET brings its own copy. -->
+    <PackageVersion Include="System.Reflection.Emit" Version="4.7.0" />
     <!-- Lets our code use the compiler's internal types as if they were public. Only used to build. -->
     <PackageVersion Include="Krafs.Publicizer" Version="2.3.0" />
     <!-- The interface of MSBuild tasks. MSBuild brings its own copy at run time. -->

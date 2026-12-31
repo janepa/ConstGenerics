@@ -72,13 +72,32 @@ internal static partial class EnginePatches
             }
 
             value = expression.ConstantValue;
+            if (value.IsErrorOrNonCompileTimeConstantValue())
+            {
+                return Calculations.FromExpression(expression) is { } calculation ? Calculations.Write(usage.GetPsiModule(), calculation) : null;
+            }
+        }
+        else if (usage is IUserTypeUsage { ScalarTypeName: { } name })
+        {
+            IDeclaredElement? element = FindInBaseList(name);
+            ISubstitution substitution = EmptySubstitution.INSTANCE;
+            if (element is null)
+            {
+                (element, substitution) = name.Reference.Resolve().Result;
+            }
+
+            value = ValueOf(element);
+            if (value is not null && value.IsErrorOrNonCompileTimeConstantValue())
+            {
+                return Calculations.FromConstant(element, substitution, usage.GetPsiModule()) is { } calculation ? Calculations.Write(usage.GetPsiModule(), calculation) : null;
+            }
         }
         else
         {
-            value = usage is IUserTypeUsage { ScalarTypeName: { } name } ? ValueOf(FindInBaseList(name) ?? name.Reference.Resolve().DeclaredElement) : null;
+            return null;
         }
 
-        return value is null || value.IsErrorOrNonCompileTimeConstantValue() ? null
+        return value is null ? null
             : Constants.Encode(usage.GetPsiModule(), value.Value ?? Constants.Null, value.Type);
     }
 

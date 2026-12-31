@@ -55,6 +55,7 @@ public sealed class EditorTests(Rider rider)
     [InlineData(SampleSolution.Everything, "Everything.cs", "|Sixteen", "Container<int?,null>? Sixteen")]
     [InlineData(SampleSolution.Everything, "Everything.cs", "|Five;", "Container<string,\"ab\">? Five")]
     [InlineData(SampleSolution.Everything, "Everything.cs", "public delegate int |Scale", "public delegate int Scale<int Factor>(int x)")]
+    [InlineData(SampleSolution.Compiled, "Compiled.cs", "().|AddRow", "Grid<Rows + 1,Columns> AddRow()")]
     public async Task Hover(string project, string file, string text, string expected)
     {
         await rider.AssertProblems([]);

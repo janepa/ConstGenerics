@@ -26,7 +26,7 @@ internal sealed class InlinedCopies(Harmony harmony)
     [
         typeof(Binder), typeof(OverloadResolution), typeof(MethodTypeInferrer), typeof(ConstraintsHelper), typeof(SourceNamedTypeSymbol),
         typeof(SourceMemberContainerTypeSymbol), typeof(LanguageParser), typeof(CSharpSyntaxTree), typeof(CSharpSemanticModel),
-        typeof(SymbolDisplayVisitor), typeof(TypeMap),
+        typeof(SymbolDisplayVisitor), typeof(TypeMap), typeof(AbstractTypeMap), typeof(TypeWithAnnotations),
     ];
 
     private readonly HashSet<MethodBase> _done = [];

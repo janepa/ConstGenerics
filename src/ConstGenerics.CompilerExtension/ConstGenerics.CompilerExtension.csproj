@@ -29,6 +29,7 @@
     <!-- Compiled against Harmony's reference assembly; the implementations are embedded below. -->
     <PackageReference Include="Lib.Harmony" PrivateAssets="all" GeneratePathProperty="true" />
     <!-- The patches use the compiler's internal types directly, so that a change in them is an error here, in the build. -->
+    <PackageReference Include="System.Reflection.Emit" PrivateAssets="all" />
     <PackageReference Include="Krafs.Publicizer" PrivateAssets="all" />
     <Publicize Include="Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp" IncludeCompilerGeneratedMembers="false" />
   </ItemGroup>

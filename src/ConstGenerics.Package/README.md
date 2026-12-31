@@ -25,6 +25,18 @@ public static class Handler
 
 Constants can be numbers, characters, strings, booleans, enums, `null`, `default`, named constants, and expressions such as `2 * Limits.Max`. The type of the constant can be a parameter too: `class Setting<T, T Value>`.
 
+You can calculate with them, and use them where C# asks for a constant:
+
+```csharp
+public class Grid<int Rows, int Columns>
+{
+    private const int Cells = Rows * Columns;
+
+    public Grid<Rows + 1, Columns> AddRow() => new();
+    public bool IsFull(int count) => count is Cells;
+}
+```
+
 You only need to add the package. If you remove it, the project is ordinary C# again.
 
 ## Requirements

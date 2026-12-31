@@ -38,12 +38,29 @@ internal static partial class Patches
         {
             switch ((ErrorCode)diag.Code)
             {
+                case ErrorCode.WRN_SwitchExpressionNotExhaustive or ErrorCode.WRN_SwitchExpressionNotExhaustiveWithWhen
+                    or ErrorCode.WRN_SwitchExpressionNotExhaustiveForNull or ErrorCode.WRN_SwitchExpressionNotExhaustiveForNullWithWhen
+                    when diag is DiagnosticWithInfo { Info.Arguments: [string pattern] } && MatchProperty.Describe(pattern) is var text && text != pattern:
+                    diag = new CSDiagnostic(new CSDiagnosticInfo((ErrorCode)diag.Code, text), diag.Location);
+                    return true;
+
                 // The type in 'int N' is where C# expects 'in' or 'out'.
                 case ErrorCode.ERR_IllegalVarianceSyntax when diag.Location.SourceTree is { } tree && IsEnabled(tree.Options):
                     return tree.GetRoot().FindToken(diag.Location.SourceSpan.Start).Kind() is SyntaxKind.InKeyword or SyntaxKind.OutKeyword;
 
                 case ErrorCode.WRN_UnreferencedVarAssg when diag.Location.SourceTree is { } tree && UsedLocals.TryGetValue(tree, out var used):
                     return !used.ContainsKey(diag.Location.SourceSpan);
+
+                // Setting<object, null>. Only null and default can be null. For all others, 'object' and 'object?' are the same.
+                case ErrorCode.WRN_NullabilityMismatchInTypeParameterConstraint
+                    when diag is DiagnosticWithInfo { Info.Arguments: [_, var needed, _, var given] } && Constants.IsInterface(Unwrap(needed), out _):
+                    if (Unwrap(given) is TypeSymbol nullConstant && Constants.TryDecode(nullConstant, out object? decoded, out _) && (decoded == Constants.Null || decoded == Constants.Default))
+                    {
+                        diag = new CSDiagnostic(new CSDiagnosticInfo(ErrorCode.WRN_NullAsNonNullable), diag.Location);
+                        return true;
+                    }
+
+                    return false;
 
                 case ErrorCode.ERR_GenericConstraintNotSatisfiedRefType or ErrorCode.ERR_GenericConstraintNotSatisfiedNullableEnum
                     or ErrorCode.ERR_GenericConstraintNotSatisfiedNullableInterface or ErrorCode.ERR_GenericConstraintNotSatisfiedTyVar
@@ -66,7 +83,7 @@ internal static partial class Patches
 
     /// <summary>What C# doesn't report itself: a constant where a type is needed, and a <c>default</c> whose type isn't known.</summary>
     private static void CheckConstant(
-        NamedTypeSymbol type, TypeParameterSymbol parameter, TypeSymbol argument, object value, TypeSymbol? target, SyntaxNode? syntax, int index, BindingDiagnosticBag? diagnostics)
+        NamedTypeSymbol type, TypeParameterSymbol parameter, TypeSymbol argument, object? value, TypeSymbol? target, SyntaxNode? syntax, int index, BindingDiagnosticBag? diagnostics)
     {
         if (syntax is null || diagnostics?.DiagnosticBag is not { } bag)
         {
@@ -88,6 +105,7 @@ internal static partial class Patches
     private static object? Unwrap(object? argument) => argument switch
     {
         SymbolDistinguisher.Description description => description.GetSymbol(),
+        TypeWithAnnotations type => type.Type,
         _ => argument,
     };
 

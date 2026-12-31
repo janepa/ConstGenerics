@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -18,6 +19,10 @@ internal static partial class Patches
     /// <summary>The name that <see cref="BindConstant"/> is asking C# itself about.</summary>
     [ThreadStatic]
     private static SyntaxNode? s_boundName;
+
+    /// <summary>Whether C# is binding an expression between the <c>&lt;&gt;</c>.</summary>
+    [ThreadStatic]
+    private static bool s_isInArgument;
 
     // ---- A constant becomes a type
 
@@ -46,12 +51,31 @@ internal static partial class Patches
     /// </summary>
     private static bool BindConstant(Binder __instance, ExpressionSyntax syntax, BindingDiagnosticBag diagnostics, ConsList<TypeSymbol> basesBeingResolved, ref BoundType __result)
     {
+        if (IsOwnConstant(__instance, syntax))
+        {
+            diagnostics.DiagnosticBag?.Add(Diagnostic.Create(Diagnostics.Unsupported, syntax.Location, $"The primary constructor of '{__instance.ContainingType!.Name}' can't use a constant of '{__instance.ContainingType.Name}' here. Move the constant to another class"));
+            __result = BoundType.CreateUnannotated(false, new ExtendedErrorTypeSymbol(__instance.Compilation, syntax.ToString(), 0, null, unreported: false));
+            return false;
+        }
+
         if (FindExpression(syntax) is { } expression)
         {
             // As C# does it for default values: nameof(…) needs a binder of its own.
             var binder = new ExecutableCodeBinder(expression, __instance.ContainingMemberOrLambda, __instance);
-            BoundExpression bound = binder.BindExpression(expression, diagnostics);
-            if (bound.ConstantValueOpt is { IsBad: false } constant && SetConstant(__instance, constant.Value ?? Constants.Null, bound.Type, expression, diagnostics, ref __result))
+            bool wasInArgument = s_isInArgument;
+            s_isInArgument = true;
+            BoundExpression bound;
+            try
+            {
+                bound = binder.BindRValueWithoutTargetType(expression, diagnostics);
+            }
+            finally
+            {
+                s_isInArgument = wasInArgument;
+            }
+
+            if (bound.ConstantValueOpt is { IsBad: false } constant && SetConstant(__instance, constant.Value ?? Constants.Null, bound.Type, expression, diagnostics, ref __result)
+                || SetCalculation(__instance, bound, diagnostics, ref __result))
             {
                 return false;
             }
@@ -62,6 +86,11 @@ internal static partial class Patches
             }
 
             __result = BoundType.CreateUnannotated(false, __instance.CreateErrorType(expression.ToString()));
+            return false;
+        }
+
+        if (IsValueAfterIs(__instance, syntax, diagnostics, ref __result))
+        {
             return false;
         }
 
@@ -85,7 +114,8 @@ internal static partial class Patches
             }
 
             BoundExpression bound = __instance.BindExpression(ParseAgain(syntax), BindingDiagnosticBag.Discarded);
-            if (bound.ConstantValueOpt is not { IsBad: false } constant || !SetConstant(__instance, constant.Value ?? Constants.Null, bound.Type, syntax, diagnostics, ref __result))
+            if (!(bound.ConstantValueOpt is { IsBad: false } constant && SetConstant(__instance, constant.Value ?? Constants.Null, bound.Type, syntax, diagnostics, ref __result))
+                && !SetCalculation(__instance, bound, diagnostics, ref __result))
             {
                 return true;
             }
@@ -101,6 +131,41 @@ internal static partial class Patches
         {
             s_boundName = before;
         }
+    }
+
+    /// <summary>
+    /// <c>class A(Buffer&lt;byte, A.Size> buffer) { const int Size = 5; }</c>: C# needs the parameters to find the members of <c>A</c>, and
+    /// the members to find the parameters.
+    /// </summary>
+    private static bool IsOwnConstant(Binder binder, SyntaxNode syntax)
+    {
+        if (syntax.Parent is not TypeArgumentListSyntax || syntax.FirstAncestorOrSelf<ParameterListSyntax>() is not { Parent: TypeDeclarationSyntax } || binder.ContainingType is not { } type)
+        {
+            return false;
+        }
+
+        HashSet<string> constants = [.. type.DeclaringSyntaxReferences
+            .Select(reference => reference.GetSyntax())
+            .OfType<TypeDeclarationSyntax>()
+            .SelectMany(declaration => declaration.Members)
+            .OfType<FieldDeclarationSyntax>()
+            .Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword))
+            .SelectMany(field => field.Declaration.Variables)
+            .Select(variable => variable.Identifier.ValueText)];
+        return constants.Count > 0 && syntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name => constants.Contains(name.Identifier.ValueText) && name.Parent switch
+        {
+            QualifiedNameSyntax qualified when qualified.Right == name => IsType(qualified.Left),
+            MemberAccessExpressionSyntax access when access.Name == name => IsType(access.Expression),
+            _ => true,
+        });
+
+        bool IsType(SyntaxNode qualifier) => qualifier switch
+        {
+            SimpleNameSyntax name => name.Identifier.ValueText == type.Name,
+            QualifiedNameSyntax { Right: var name } => name.Identifier.ValueText == type.Name,
+            MemberAccessExpressionSyntax { Name: var name } => name.Identifier.ValueText == type.Name,
+            _ => false,
+        };
     }
 
     /// <summary>The same code as an expression, in no file.</summary>
@@ -148,6 +213,44 @@ internal static partial class Patches
         return false;
     }
 
+    /// <summary>The <c>Rows + 1</c> of <c>Matrix&lt;Rows + 1, Columns&gt;</c>, or a <c>const</c> with such a value.</summary>
+    private static bool SetCalculation(Binder binder, BoundExpression bound, BindingDiagnosticBag diagnostics, ref BoundType result)
+    {
+        if (bound.HasAnyErrors || Constants.FindLibrary(binder.Compilation) is not { } library || Calculations.FromExpression(library, bound, FindConstant) is not { } calculation)
+        {
+            return false;
+        }
+
+        if (calculation.IsImpossible)
+        {
+            diagnostics.DiagnosticBag?.Add(Diagnostic.Create(Diagnostics.WrongConstant, bound.Syntax.Location, Recursion.Explain(calculation.ToString()!)));
+            result = BoundType.CreateUnannotated(false, new ExtendedErrorTypeSymbol(binder.Compilation, bound.Syntax.ToString(), 0, null, unreported: false));
+            return true;
+        }
+
+        result = BoundType.CreateUnannotated(false, Calculations.Write(library, calculation));
+        return true;
+    }
+
+    /// <summary>
+    /// Wherever C# replaces type parameters, <c>Rows + 1</c> becomes a constant or a simpler calculation: <c>Rows + 1 + 1</c> is <c>Rows + 2</c>.
+    /// </summary>
+    private static bool Substitute(AbstractTypeMap __instance, TypeSymbol? previous, ref TypeWithAnnotations __result)
+    {
+        if (!Calculations.IsCalculation(previous) || Signatures.KeepsCalculations)
+        {
+            return true;
+        }
+
+        if (Calculations.Substitute(previous!, __instance) is not { } result)
+        {
+            return true;
+        }
+
+        __result = TypeWithAnnotations.Create(result);
+        return false;
+    }
+
     // ---- The constant is converted to the type of the parameter
 
     private static void ConvertTypeArguments(Binder __instance, NamedTypeSymbol type, SyntaxNode? typeSyntax, BindingDiagnosticBag? diagnostics, ref ImmutableArray<TypeWithAnnotations> typeArguments)
@@ -164,8 +267,9 @@ internal static partial class Patches
             {
                 TypeSymbol argument = typeArguments[i].Type;
                 TypeSymbol? target = FindTarget(parameters, i, typeArguments);
-                if (Constants.TryDecode(argument, out object value, out _))
+                if (Constants.IsConstant(argument))
                 {
+                    Constants.TryDecode(argument, out object? value, out _);
                     CheckConstant(type, parameters[i], argument, value, target, typeSyntax, i, diagnostics);
                 }
 

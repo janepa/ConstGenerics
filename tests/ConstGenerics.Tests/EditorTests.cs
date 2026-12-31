@@ -57,6 +57,14 @@ public sealed class EditorTests
         Assert.Equal(Before.Replace("Size", "Count"), await Rename(Before, "Size", "Count"));
     }
 
+    [Fact]
+    public async Task ParametersAreRenamedInCalculations()
+    {
+        // lang=c#-test
+        const string Before = "class Buffer<int Size> { Buffer<Size + 1>? Next; const int Two = Size * 2; bool M(int v) => v is Size or > Size; Buffer<Size - 1> P(Buffer<2 * Size>? b) { switch (1) { case Size: break; } return new Buffer<Size - 1>(); } }";
+        Assert.Equal(Before.Replace("Size", "Count"), await Rename(Before, "Size", "Count"));
+    }
+
     /// <summary>Renames the thing with a name.</summary>
     private static async Task<string> Rename([StringSyntax(Language.CSharp)] string code, string name, string newName)
     {
