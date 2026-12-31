@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!-- The NuGet package. It has no code of its own: the other projects put their files into PackageLayout, and this packs them. -->
   <PropertyGroup>
@@ -7,7 +7,7 @@
     <PackageId>ConstGenerics</PackageId>
     <Version Condition="'$(Version)' == ''">1.0.0-beta.1</Version>
     <Title>Const generics for C#</Title>
-    <Description>Constants as type arguments in C#: class Buffer&lt;T, int Size&gt; and new Buffer&lt;byte, 256&gt;(), like templates in C++. Works in builds, Visual Studio, VS Code and JetBrains Rider.</Description>
+    <Description>Const generics for C#: Constants as type arguments, like in C++ templates.</Description>
     <PackageTags>csharp;generics;const-generics;templates;roslyn;compiler</PackageTags>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/janepa/ConstGenerics</PackageProjectUrl>

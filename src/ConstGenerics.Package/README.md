@@ -2,7 +2,9 @@
 
 # Const generics for C#
 
-Constants as type arguments, like in C++ templates.
+Constants as type arguments, like in C++ templates
+
+[![Build status](https://github.com/janepa/ConstGenerics/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/janepa/ConstGenerics/actions/workflows/ci.yml) [![Tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjanepa%2FConstGenerics%2Fbadges%2Ftests.json)](https://github.com/janepa/ConstGenerics/actions/workflows/ci.yml) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](https://github.com/janepa/ConstGenerics/blob/main/LICENSE.txt)
 
 ```csharp
 var ok = new Response<string, 200>("Hello");
