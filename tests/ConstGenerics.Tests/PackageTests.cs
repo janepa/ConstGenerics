@@ -50,13 +50,15 @@ public abstract partial class PackageTests
         public void NothingIsLeftInAnOrdinaryProject()
         {
             string folder = Create("Ordinary", "System.Console.WriteLine(\"ordinary\" + (1 < 2));", Reference);
+            string assets = Path.Combine(folder, "obj", "project.assets.json"), package = $"\"ConstGenerics/{Package.Version}\"";
             AssertRuns("ordinaryTrue", folder);
+            Assert.Contains(package, File.ReadAllText(assets));
             Assert.True(File.Exists(Path.Combine(folder, "bin", "Debug", "net11.0", "ConstGenerics.dll")));
 
             Write(folder, "");
             AssertRuns("ordinaryTrue", folder);
             Assert.False(File.Exists(Path.Combine(folder, "bin", "Debug", "net11.0", "ConstGenerics.dll")));
-            Assert.DoesNotContain("ConstGenerics/", File.ReadAllText(Path.Combine(folder, "obj", "project.assets.json"))); // name/version
+            Assert.DoesNotContain(package, File.ReadAllText(assets));
         }
     }
 
