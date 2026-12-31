@@ -1,8 +1,7 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using HarmonyLib;
 using Microsoft.CodeAnalysis;
@@ -15,23 +14,22 @@ internal static class HostWorkspaces
     // Other copies of this assembly in the process find out from it that this one watches, and can ask it.
     private const string Marker = "ConstGenerics.HostWorkspaces";
 
-    private static readonly HashSet<Workspace> Workspaces = [];
-    private static bool s_isWatching;
+    // Patching takes a moment. A workspace that is found meanwhile has to wait: parsing its files again would still give the
+    // same as before, and nothing would parse them once more.
+    private static readonly WaitingList<Workspace> Workspaces = new(workspace => Task.Run(() => ParseAgain(workspace, "first use")));
+
+    private static int s_isWatching;
 
     /// <summary>Extends the compiler in this process, and parses each solution again that was there before.</summary>
     public static void Watch()
     {
-        lock (Workspaces)
+        if (Interlocked.Exchange(ref s_isWatching, 1) == 1 || CompilerExtension.Apply(inEditor: true) is not null)
         {
-            if (s_isWatching)
-            {
-                return;
-            }
-
-            s_isWatching = true;
+            return;
         }
 
-        if (CompilerExtension.Apply(inEditor: true) is not null || AppDomain.CurrentDomain.GetData(Marker) is not null)
+        Workspaces.Start();
+        if (AppDomain.CurrentDomain.GetData(Marker) is not null)
         {
             return;
         }
@@ -51,20 +49,10 @@ internal static class HostWorkspaces
 
     public static void Add(Workspace workspace)
     {
-        if (workspace.Kind != WorkspaceKind.Host)
+        if (workspace.Kind == WorkspaceKind.Host)
         {
-            return;
+            Workspaces.Add(workspace);
         }
-
-        lock (Workspaces)
-        {
-            if (!Workspaces.Add(workspace))
-            {
-                return;
-            }
-        }
-
-        Task.Run(() => ParseAgain(workspace, "first use"));
     }
 
     /// <summary>Has the copy of this assembly that watches parse its solutions again.</summary>
@@ -72,13 +60,7 @@ internal static class HostWorkspaces
 
     private static void ParseAgain(string reason)
     {
-        Workspace[] all;
-        lock (Workspaces)
-        {
-            all = Workspaces.ToArray();
-        }
-
-        foreach (Workspace workspace in all)
+        foreach (Workspace workspace in Workspaces.Items)
         {
             ParseAgain(workspace, reason);
         }

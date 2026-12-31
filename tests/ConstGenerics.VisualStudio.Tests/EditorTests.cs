@@ -67,6 +67,9 @@ public sealed class EditorTests(VisualStudio visualStudio) : IClassFixture<Visua
     /// <summary>The code as it is written, and not the types that stand for constants.</summary>
     [Theory]
     [InlineData("public class Limited", "class Limited<T, int Capacity>")]
+    [InlineData("class Limited<T, int", "struct System.Int32")]
+    [InlineData("class Limited<T, int Capacity", "Capacity in Limited<T, int Capacity>")]
+    [InlineData("Limit => Capacity", "Capacity in Limited<T, int Capacity>")]
     [InlineData("new Limited<string, 8", "struct System.Int32")]
     [InlineData("return limited", "Limited<string, 8>? limited")]
     public void Hover(string text, string expected)

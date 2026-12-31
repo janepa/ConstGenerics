@@ -20,11 +20,16 @@ internal static partial class Patches
         // Patches.SemanticModel.cs
         yield return new(typeof(CSharpSemanticModel), nameof(CSharpSemanticModel.GetSymbolInfo), postfix: nameof(FindSymbol), overload: IsForExpressions);
         yield return new(typeof(CSharpSemanticModel), nameof(CSharpSemanticModel.GetTypeInfo), postfix: nameof(FindType), overload: IsForExpressions);
+        yield return new(typeof(CSharpSemanticModel), nameof(CSharpSemanticModel.GetSymbolInfoFromNode), postfix: nameof(FindSymbolOfParameter));
+        yield return new(typeof(CSharpSemanticModel), nameof(CSharpSemanticModel.GetTypeInfoFromNode), postfix: nameof(FindTypeOfParameter));
         static bool IsForExpressions(MethodInfo method) => method.GetParameters()[0].ParameterType == typeof(ExpressionSyntax);
 
-        // Colours. Only editors have this assembly.
+        // Only editors have this assembly.
         foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "Microsoft.CodeAnalysis.CSharp.Workspaces"))
         {
+            yield return new(Find("Microsoft.CodeAnalysis.CSharp.LanguageService.CSharpSyntaxFacts"), "TryGetBindableParent", postfix: nameof(SkipNameOfParameter));
+
+            // Colours
             Type names = Find("Microsoft.CodeAnalysis.CSharp.Classification.Classifiers.NameSyntaxClassifier");
             yield return new(names, "AddClassifications", prefix: nameof(SkipLiteral));
             yield return new(names, "TryClassifySymbol", postfix: nameof(ColourUse), overload: m => m.GetParameters()[1].ParameterType == typeof(ISymbol));
@@ -44,7 +49,7 @@ internal static partial class Patches
     /// <summary>In <c>class Setting&lt;T, T Value&gt;</c>, <c>Value</c> is a constant, and the second <c>T</c> is the type parameter before it.</summary>
     private static void ColourDeclaration(SyntaxToken token, ref string? __result)
     {
-        if (token.Parent is not TypeParameterSyntax parameter || parameter.VarianceKeyword.Kind() is SyntaxKind.None or SyntaxKind.InKeyword or SyntaxKind.OutKeyword)
+        if (token.Parent is not TypeParameterSyntax parameter || !IsConstant(parameter))
         {
             return;
         }
@@ -75,6 +80,21 @@ internal static partial class Patches
         }
         catch (Exception e) when (CompilerExtension.IsSwallowed(e))
         {
+        }
+    }
+
+    // ---- Symbols
+
+    /// <summary>
+    /// Editors look up the node around a word. In <c>class A&lt;Color Tint&gt;</c> it's the same for both words, and
+    /// <see cref="FindSymbolOfParameter"/> finds <c>Color</c>. <c>Tint</c> is a declaration, which they look up in another way,
+    /// so it gets the node of the list, which has no symbol.
+    /// </summary>
+    private static void SkipNameOfParameter(SyntaxToken token, ref SyntaxNode? __result)
+    {
+        if (__result is TypeParameterSyntax parameter && IsConstant(parameter) && token == parameter.Identifier)
+        {
+            __result = parameter.Parent;
         }
     }
 

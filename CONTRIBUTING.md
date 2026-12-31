@@ -23,6 +23,7 @@ You need the .NET 11 SDK.
 dotnet build ConstGenerics.slnx
 dotnet test --project tests/ConstGenerics.Tests
 dotnet run --project samples/ConstGenerics.Examples
+dotnet run --project samples/ConstGenerics.Examples -- Matrix Money
 ```
 
 Build before you open the solution in Visual Studio. The sample uses the package from `artifacts/package`, and without a build it isn't there yet: then the sample has errors until you build and open the solution again. After a change in the extension, restart Visual Studio, because it keeps using the old one until then.
@@ -111,7 +112,7 @@ For a new Rider release, change `RiderVersion` and `RiderBuild` in the project f
 | `src/ConstGenerics.Package` | Packs all of this into the NuGet package, with the MSBuild targets. |
 | `src/ConstGenerics.Rider` | See [The Rider plugin](#the-rider-plugin). |
 | `src/Shared` | Names and the log, compiled into several projects. |
-| `samples/ConstGenerics.Examples` | Examples that you can run. |
+| `samples/ConstGenerics.Examples` | Runnable examples, one in each file. `Program.cs` runs all of them, or only those you name. |
 | `tests/ConstGenerics.Tests` | See [Build and test](#build-and-test). |
 | `tests/ConstGenerics.VisualStudio.Tests` | See [Tests in Visual Studio](#tests-in-visual-studio). |
 | `tests/ConstGenerics.VSCode.Tests`, `tests/ConstGenerics.Rider.Tests` | See [Tests in VS Code and Rider](#tests-in-vs-code-and-rider). |
@@ -133,7 +134,7 @@ Every project copies its output to `artifacts/package/<configuration>`, in the l
 | How types are shown in errors and tooltips | `Patches.Display.cs` |
 | What the compiler's messages say | `Patches.Messages.cs` |
 | What Go to Definition, Rename and Find References see | `Patches.SemanticModel.cs` |
-| Colours | `Patches.Editor.cs` |
+| Colours, and what editors find for a word in a declaration | `Patches.Editor.cs` |
 | The completion list | `ConstantCompletion.cs` |
 | What Visual Studio does when the package is installed | `CompilerExtension.cs`, then `EditorSupportImplementation.cs` |
 | What Rider accepts and shows | `EnginePatches.cs` in `src/ConstGenerics.Rider` has the list of all patches |
@@ -196,7 +197,7 @@ The compiler must be extended before it reads the first file, and analyzers are 
 
 ### Visual Studio
 
-Visual Studio checks code in a service, `DevHub.exe`, and types and completes in its own process, `devenv.exe`. Both have a compiler.
+Visual Studio checks code in a service, `DevHub.exe`, and types and completes in its own process, `devenv.exe`. Both have a compiler. Hovering and Go to Definition also use the one in `devenv.exe`, so they can fail while the Error List is right.
 
 1. When Visual Studio loads a project, it runs a design-time build. The task `ExtendEditor` asks the .NET runtime of the service to run the startup hook. It uses the same channel as diagnostic tools do ([ApplyStartupHook](https://github.com/dotnet/diagnostics/blob/main/documentation/design-docs/ipc-protocol.md)).
 2. `RequestGate` lets the service's requests wait while the patches are applied. Files that were already parsed are parsed again (`ServiceWorkspace`, `Reparsing`), and requests that were running start again (`RunningRequests`). So no results of the unpatched compiler reach the Error List.

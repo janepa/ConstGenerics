@@ -48,6 +48,37 @@ internal static partial class Patches
         }
     }
 
+    /// <summary>In <c>class A&lt;Color Tint&gt;</c>, the node of the parameter stands for the type <c>Color</c>, which has none of its own.</summary>
+    private static void FindSymbolOfParameter(CSharpSemanticModel __instance, SyntaxNode node, ref SymbolInfo __result)
+    {
+        if (FindTypeOfConstant(__instance, node) is { } type)
+        {
+            __result = new SymbolInfo(type);
+        }
+    }
+
+    private static void FindTypeOfParameter(CSharpSemanticModel __instance, SyntaxNode node, ref TypeInfo __result)
+    {
+        if (FindTypeOfConstant(__instance, node) is ITypeSymbol type)
+        {
+            __result = new TypeInfo(type, type, default, default);
+        }
+    }
+
+    private static ISymbol? FindTypeOfConstant(CSharpSemanticModel model, SyntaxNode node)
+    {
+        try
+        {
+            return node is TypeParameterSyntax parameter && IsConstant(parameter) && model.GetDeclaredSymbol(parameter) is ITypeParameterSymbol symbol
+                ? FindShownType(symbol)
+                : null;
+        }
+        catch (Exception e) when (CompilerExtension.IsSwallowed(e))
+        {
+            return null;
+        }
+    }
+
     private static bool IsConstant(ISymbol? symbol) =>
         symbol is Microsoft.CodeAnalysis.CSharp.Symbols.PublicModel.Symbol { UnderlyingSymbol: Microsoft.CodeAnalysis.CSharp.Symbols.TypeSymbol type } && Constants.IsConstant(type);
 

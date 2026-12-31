@@ -137,9 +137,10 @@ internal sealed class RandomProgram
             {
                 public {{(parent is null ? "" : "new ")}}static int Count;
                 private static readonly int s_number = {{number}};
+                private int _own = 3;
                 public Expression<Func<int, int>> Tree = x => x + {{simple}};
                 public {{kind}} string Show() => {{text}} + s_number + Tree.Compile()(1) + new int[{{length}} & 7].Length;
-                public {{kind}} void Run(StringBuilder o, int depth) { if (depth > 3 || o.Length > 5000) return; {{run(writer)}} }
+                public {{kind}} void Run(StringBuilder o, int depth) { if (depth > 3 || o.Length > 5000) return; Func<int, int> own = x => x + depth + _own++; {{run(writer)}} o.Append(own(1)); }
             }
 
             """;

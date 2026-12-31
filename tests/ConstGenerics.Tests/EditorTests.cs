@@ -65,6 +65,17 @@ public sealed class EditorTests
         Assert.Equal(Before.Replace("Size", "Count"), await Rename(Before, "Size", "Count"));
     }
 
+    /// <summary>The type of a constant is a name too: a type parameter or an enum.</summary>
+    // lang=c#-test
+    [Theory]
+    [InlineData("class Setting<T, T Value> { T P => Value; void M<T2, T2 V>() { } }", "T", "TValue", "class Setting<TValue, TValue Value> { TValue P => Value; void M<T2, T2 V>() { } }")]
+    [InlineData("class Setting<T, T Value> { void M<K, K V>(K k) { } }", "K", "TKey", "class Setting<T, T Value> { void M<TKey, TKey V>(TKey k) { } }")]
+    [InlineData("class Outer<T> { class Inner<T Value> { } }", "T", "TValue", "class Outer<TValue> { class Inner<TValue Value> { } }")]
+    [InlineData("enum Color { Red } class A<Color Tint> { Color P => Tint; }", "Color", "Colour", "enum Colour { Red } class A<Colour Tint> { Colour P => Tint; }")]
+    [InlineData("enum Color { Red } class A<Color Color> { bool P => Color == default; }", "Color", "Colour", "enum Colour { Red } class A<Colour Color> { bool P => Color == default; }")]
+    public async Task TypesOfConstantsAreRenamed(string code, string name, string newName, string expected) =>
+        Assert.Equal(expected, await Rename(code, name, newName));
+
     /// <summary>Renames the thing with a name.</summary>
     private static async Task<string> Rename([StringSyntax(Language.CSharp)] string code, string name, string newName)
     {
@@ -72,7 +83,7 @@ public sealed class EditorTests
         Document document = Add(workspace, code);
         SemanticModel model = (await document.GetSemanticModelAsync(TestContext.Current.CancellationToken))!;
         SyntaxNode root = (await document.GetSyntaxRootAsync(TestContext.Current.CancellationToken))!;
-        ISymbol symbol = root.DescendantNodes().Where(n => n is VariableDeclaratorSyntax or TypeParameterSyntax).Select(n => model.GetDeclaredSymbol(n)!).Single(s => s.Name == name);
+        ISymbol symbol = root.DescendantNodes().Where(n => n is VariableDeclaratorSyntax or TypeParameterSyntax or EnumDeclarationSyntax).Select(n => model.GetDeclaredSymbol(n)!).First(s => s.Name == name);
         Solution solution = await Renamer.RenameSymbolAsync(document.Project.Solution, symbol, new SymbolRenameOptions(), newName, TestContext.Current.CancellationToken);
         return (await solution.GetDocument(document.Id)!.GetTextAsync(TestContext.Current.CancellationToken)).ToString();
     }

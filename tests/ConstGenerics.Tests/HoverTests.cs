@@ -20,6 +20,13 @@ public sealed class HoverTests
     [Theory]
     [InlineData("class $$Response<T, int Status> { }", "class Response<T, int Status>")]
     [InlineData("class Setting<$$T, T Value> { }", "T in Setting<T, T Value>")]
+    [InlineData("class A<$$int N> { }", "readonly struct System.Int32")]
+    [InlineData("class A<$$string S> { }", "class System.String")]
+    [InlineData("using System; class A<$$DayOfWeek Day> { }", "enum System.DayOfWeek")]
+    [InlineData("class A<int $$N> { }", "N in A<int N>")]
+    [InlineData("class Setting<T, $$T Value> { }", "T in Setting<T, T Value>")]
+    [InlineData("class Setting<T, T $$Value> { }", "Value in Setting<T, T Value>")]
+    [InlineData("class A<int N> { void M<$$int K>() { } }", "readonly struct System.Int32")]
     [InlineData("class A<T, int N> where T : class { } class B { $$A<string, 5> a; }", "class A<T, int N> where T : class | T is string N is 5")]
     [InlineData("class A<int N> { void $$M<T, char C>(A<N> a) { } }", "void A<int N>.M<T, char C>(A<int N> a)")]
     [InlineData("class A<int N> { int P => $$N; }", "N in A<int N>")]
@@ -60,6 +67,7 @@ public sealed class HoverTests
             foreach (SyntaxToken token in (await document.GetSyntaxRootAsync(TestContext.Current.CancellationToken))!.DescendantTokens())
             {
                 string text = await Hover(document, token.SpanStart);
+                Assert.True(text.Length > 0 || !IsName(token), $"nothing for '{token}' in {token.Parent}");
                 Assert.DoesNotMatch(@"ConstGenerics\.(?!Examples)|\b(IConst|IDigits|TDigits|TConst|Hex|End|NullLiteral|DefaultLiteral)\b", text);
                 shown += text.Length > 0 ? 1 : 0;
             }
@@ -67,6 +75,10 @@ public sealed class HoverTests
 
         Assert.True(shown > 200, $"only {shown}");
     }
+
+    /// <summary>Not <c>nameof</c>, which has no hover in C# either.</summary>
+    private static bool IsName(SyntaxToken token) =>
+        token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText is not ("nameof" or "") || token.IsKind(SyntaxKind.IntKeyword);
 
     private static async Task<string> Hover(Document document, int position)
     {

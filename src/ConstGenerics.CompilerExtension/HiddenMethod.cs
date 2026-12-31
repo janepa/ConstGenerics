@@ -35,6 +35,9 @@ internal abstract class HiddenMethod : RewrittenMethodSymbol
 
     private readonly Dictionary<TypeParameterSymbol, Calculation> _calculations = [];
 
+    /// <summary>Always the same: C# looks up what a lambda captures by its identity.</summary>
+    private ParameterSymbol? _this;
+
     private bool _isComplete;
 
     private readonly AssemblySymbol _library;
@@ -190,7 +193,7 @@ internal abstract class HiddenMethod : RewrittenMethodSymbol
 
     public override bool TryGetThisParameter(out ParameterSymbol? thisParameter)
     {
-        thisParameter = IsStatic ? null : new ThisParameterSymbol(this);
+        thisParameter = IsStatic ? null : _this ??= new ThisParameterSymbol(this);
         return true;
     }
 

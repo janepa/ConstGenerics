@@ -26,6 +26,9 @@ internal sealed class SampleSolution
     /// <summary>Const generics together with the other features of C#: the code of the unit tests that run them.</summary>
     public const string Combinations = "Combinations";
 
+    /// <summary>The examples in <c>samples</c>, which have a file each.</summary>
+    public const string Examples = "Examples";
+
     /// <summary>A random program, the same each time. The unit tests run many of them.</summary>
     public const string Random = "Random";
 
@@ -54,6 +57,8 @@ internal sealed class SampleSolution
             public int Join(Grid<Rows + 1, Columns> taller, int extra) => Rows + extra;
         }
         """;
+
+    private static readonly string ExamplesFolder = Path.Combine(Repository.Folder, "samples", "ConstGenerics.Examples");
 
     private static readonly Dictionary<string, (string Items, string File, string Code)> Projects = new()
     {
@@ -293,6 +298,7 @@ internal sealed class SampleSolution
     {
         const string LatestSyntax = Reference + "</ItemGroup><PropertyGroup><LangVersion>preview</LangVersion><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup><ItemGroup>";
         Projects.Add(Combinations, (LatestSyntax, "Combinations.cs", Shared.Combinations.AsOneFile()));
+        Projects.Add(Examples, (Reference, "Program.cs", File.ReadAllText(Path.Combine(ExamplesFolder, "Program.cs"))));
         Projects.Add(Random, (LatestSyntax, "Random.cs", new RandomProgram(7).ConstGenerics));
     }
 
@@ -312,6 +318,10 @@ internal sealed class SampleSolution
             Directory.CreateDirectory(Path.Combine(_folder, project));
             WriteProject(project, items);
             File.WriteAllText(PathOf(project, file), code);
+            foreach (string other in OtherFiles(project))
+            {
+                File.Copy(Path.Combine(ExamplesFolder, other), PathOf(project, other));
+            }
         }
 
         if (_projects.Contains(Compiled))
@@ -338,7 +348,11 @@ internal sealed class SampleSolution
 
     public string FullName { get; }
 
-    public IEnumerable<string> SourceFiles => _projects.Select(p => PathOf(p, Projects[p].File));
+    public IEnumerable<string> SourceFiles => _projects.SelectMany(p => OtherFiles(p).Prepend(Projects[p].File).Select(file => PathOf(p, file)));
+
+    private static IEnumerable<string> OtherFiles(string project) => project == Examples
+        ? Directory.GetFiles(ExamplesFolder, "*.cs").Select(file => Path.GetFileName(file)).Where(file => file != "Program.cs")
+        : [];
 
     /// <summary>What must be reported in the code as it is.</summary>
     public IEnumerable<Problem> Expected =>
@@ -367,7 +381,7 @@ internal sealed class SampleSolution
           <PropertyGroup>
             <TargetFramework>net11.0</TargetFramework>
             <Nullable>enable</Nullable>
-            <OutputType>{(project == Started ? "WinExe" : "Library")}</OutputType>
+            <OutputType>{(project switch { Started => "WinExe", Examples => "Exe", _ => "Library" })}</OutputType>
           </PropertyGroup>
           <ItemGroup>
             {items.Replace("$(PackageUnderTest)", _version)}

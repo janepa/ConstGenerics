@@ -47,6 +47,11 @@ public sealed class EditorTests(Rider rider)
     /// <summary>The code as it is written, and not the types that stand for constants.</summary>
     [Theory]
     [InlineData(SampleSolution.Edited, "Edited.cs", "public class |Limited", "public class Limited<T,int Capacity>")]
+    [InlineData(SampleSolution.Edited, "Edited.cs", "Limited<T, |int", "Int32")]
+    [InlineData(SampleSolution.Edited, "Edited.cs", "Limited<T, int |Capacity", "Capacity")]
+    [InlineData(SampleSolution.Edited, "Edited.cs", "=> |Capacity", "Capacity")]
+    [InlineData(SampleSolution.Everything, "Everything.cs", "Planned<|DayOfWeek", "enum DayOfWeek")]
+    [InlineData(SampleSolution.Everything, "Everything.cs", "Container<T, |T Value", "T")]
     [InlineData(SampleSolution.Edited, "Edited.cs", "return |limited", "local variable Limited<string,8> limited")]
     [InlineData(SampleSolution.Edited, "Edited.cs", "(|s_field", "private static Limited<byte,64>? s_field")]
     [InlineData(SampleSolution.Started, "Program.cs", "Tools.|Twice", "public static int Twice<int N>()")]

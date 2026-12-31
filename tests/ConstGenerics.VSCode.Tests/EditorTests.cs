@@ -65,6 +65,8 @@ public abstract class EditorTests(VSCode code)
     /// <summary>The code as it is written, and not the types that stand for constants.</summary>
     [Theory]
     [InlineData("public class Limited", "class Limited<T, int Capacity>")]
+    [InlineData("class Limited<T, int", "struct System.Int32")]
+    [InlineData("class Limited<T, int Capacity", "Capacity in Limited<T, int Capacity>")]
     [InlineData("new Limited<string, 8", "struct System.Int32")]
     [InlineData("return limited", "Limited<string, 8>? limited")]
     public async Task Hover(string text, string expected)

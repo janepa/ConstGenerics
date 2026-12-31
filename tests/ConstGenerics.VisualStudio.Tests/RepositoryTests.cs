@@ -25,7 +25,9 @@ public sealed class RepositoryTests : IDisposable
         (int exitCode, string output) = Package.Run($"build \"{solution}\"", _folder);
         Assert.True(exitCode == 0, output);
 
-        using var visualStudio = new VisualStudio(solution, Directory.GetFiles(Path.Combine(_folder, "samples", "ConstGenerics.Examples"), "*.cs"));
+        string samples = Path.Combine(_folder, "samples", "ConstGenerics.Examples"), matrix = Path.Combine(samples, "Matrix.cs");
+        using var visualStudio = new VisualStudio(solution, Directory.GetFiles(samples, "*.cs"));
+        AssertNavigates(); // also while the solution is loading
         // In a solution of this size, Visual Studio can check the open file before the package gets to run at all. Then its errors
         // show for a moment. After that there must be none, not even for a moment.
         visualStudio.AssertErrors([]);
@@ -41,6 +43,15 @@ public sealed class RepositoryTests : IDisposable
         AssertBuilds();
         visualStudio.AssertErrors([]);
         Assert.True(visualStudio.Seen.Count == 0, string.Join("\n", visualStudio.SeenTexts));
+        AssertNavigates();
+
+        // Visual Studio does this in its own process, which finds no errors.
+        void AssertNavigates()
+        {
+            Assert.Contains("Rows in Matrix<int Rows, int Columns>", visualStudio.Hover(matrix, "Matrix<int Rows", "Rows in Matrix<int Rows, int Columns>"));
+            (string, string) declaration = ("Matrix.cs", "public class Matrix<int Rows, int Columns>");
+            Assert.Equal(declaration, visualStudio.GoToDefinition(matrix, "Matrix<Columns", declaration));
+        }
 
         void AssertBuilds()
         {
