@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
@@ -68,11 +69,16 @@ public abstract partial class PackageTests
         [Theory]
         [InlineData("net8.0")]
         [InlineData("net11.0")]
-        public void BuildsForEachTargetFramework(string framework)
+        public void WorksWithEachTargetFramework(string framework)
         {
             string folder = Create("For-" + framework, Program, Reference, framework);
             Assert.Empty(Errors(Build(folder)));
-            Assert.True(File.Exists(Path.Combine(folder, "bin", "Debug", framework, "App.dll")));
+            string output = Path.Combine(folder, "bin", "Debug", framework), library = Path.Combine(Package.Folder, "unpacked", "constgenerics", Package.Version, "lib", framework, "ConstGenerics.dll");
+            Assert.Equal(File.ReadAllBytes(library), File.ReadAllBytes(Path.Combine(output, "ConstGenerics.dll")));
+
+            // The computer may only have a newer .NET.
+            var variables = new Dictionary<string, string> { ["DOTNET_ROLL_FORWARD"] = "Major" };
+            Assert.Equal("256", Package.Run($"\"{Path.Combine(output, "App.dll")}\"", folder, variables).Output.Trim());
         }
 
         [Fact]
@@ -106,6 +112,34 @@ public abstract partial class PackageTests
         {
             string folder = Create("With" + Regex.Replace(option, @"\W", ""), Program, Reference);
             Assert.Empty(Errors(Build(folder, option)));
+        }
+
+        /// <summary>Extending the compiler takes longer than most compilations, so a program that only asks the server doesn't do it.</summary>
+        [Theory]
+        [InlineData("", false)]
+        [InlineData("-p:UseSharedCompilation=false", true)]
+        public void OnlyTheProcessThatCompilesIsExtended(string option, bool withoutServer)
+        {
+            Assert.SkipUnless(withoutServer || OperatingSystem.IsWindows(), "The package only uses a compiler server on Windows.");
+            string folder = Create("Extended" + withoutServer, Program, Reference);
+            string temporary = Path.Combine(folder, "temporary"), logs = Path.Combine(temporary, "ConstGenerics", "logs");
+            Directory.CreateDirectory(logs);
+
+            var variables = new Dictionary<string, string> { ["TMP"] = temporary, ["TEMP"] = temporary, ["TMPDIR"] = temporary };
+            Assert.Empty(Errors(Package.Run($"build -nologo -v q {option}", folder, variables).Output));
+
+            string csc = Assert.Single(Directory.GetFiles(logs).Select(ReadLog), log => log.Contains("csc.dll"));
+            Assert.Equal(withoutServer, csc.Contains("compiler extended"));
+        }
+
+        /// <summary>The program that starts the compiler uses the .NET runtime of the SDK, wherever that is.</summary>
+        [Fact]
+        public void BuildsWhenAnotherDotnetIsTheUsualOne()
+        {
+            string folder = Create("Root", Program, Reference);
+            string empty = Directory.CreateDirectory(Path.Combine(folder, "empty")).FullName;
+            var variables = new Dictionary<string, string> { ["DOTNET_ROOT"] = empty, ["DOTNET_ROOT_X64"] = empty, ["DOTNET_ROOT_ARM64"] = empty };
+            Assert.Empty(Errors(Package.Run("build -nologo -v q", folder, variables).Output));
         }
 
         /// <summary>Spaces and other characters in paths are passed on correctly.</summary>
@@ -161,6 +195,13 @@ public abstract partial class PackageTests
         {
             File.WriteAllText(Path.Combine(folder, name + ".cs"), code);
         }
+    }
+
+    /// <summary>The compiler server may still write to it.</summary>
+    private static string ReadLog(string file)
+    {
+        using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
     }
 
     private static string Build(string folder, string options = "") => Package.Run($"build -nologo -v q {options}", folder).Output;

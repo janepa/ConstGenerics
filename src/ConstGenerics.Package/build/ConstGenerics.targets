@@ -22,8 +22,10 @@
   <!--
     Builds: the compiler has to be extended before it reads the first file, so it gets a .NET startup hook.
 
-    On Windows, tools\ConstGenerics.Compiler.exe takes the place of the compiler, and runs it with the hook and a compiler
+    On Windows, tools\ConstGenerics.Compiler takes the place of the compiler, and runs it with the hook and a compiler
     server of its own. ConstGenericsCompilerServer=false compiles without a server, as UseSharedCompilation=false does.
+    It has an .exe for each kind of processor, and DOTNET_ROOT_X64 (or _ARM64, _X86) says where its .NET runtime is: with
+    the SDK, which may not be in the usual folder.
     Elsewhere, the compiler gets the hook directly, always without a server, which is slower.
   -->
   <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(_ConstGenericsCompilerIsSet)' != 'true'">
@@ -33,7 +35,8 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(_ConstGenericsUseLauncher)' == 'true' and '$(CscToolExe)' == ''">
     <CscToolPath>$(ConstGenericsRoot)tools</CscToolPath>
-    <CscToolExe>ConstGenerics.Compiler.exe</CscToolExe>
+    <CscToolExe>ConstGenerics.Compiler.$(NETCoreSdkRuntimeIdentifier).exe</CscToolExe>
+    <CscEnvironment>$(CscEnvironment);$(NETCoreSdkRuntimeIdentifier.Replace('win-', 'DOTNET_ROOT_').ToUpperInvariant())=$(NetCoreRoot)</CscEnvironment>
     <CscEnvironment>$(CscEnvironment);CONST_GENERICS_CSC=$([MSBuild]::NormalizePath('$(NetCoreRoot)', 'sdk', '$(NETCoreSdkVersion)', 'Roslyn', 'bincore', 'csc.dll'));CONST_GENERICS_SERVER=$(ConstGenericsCompilerServer)</CscEnvironment>
   </PropertyGroup>
   <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(_ConstGenericsUseLauncher)' != 'true' and !$(CscEnvironment.Contains('ConstGenerics.StartupHook'))">

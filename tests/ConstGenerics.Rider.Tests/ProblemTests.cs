@@ -3,11 +3,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using ConstGenerics.Tests.Shared;
 using Xunit;
-using Xunit.Sdk;
-using Xunit.v3;
-
-// One Rider at a time: each gets its settings folder in a variable of this process.
-[assembly: Parallelization(Mode = ParallelMode.None)]
 
 namespace ConstGenerics.Rider.Tests;
 
@@ -26,18 +21,17 @@ public sealed class ProblemTests(Rider rider)
     [Fact]
     public async Task OnlyMistakesAreReported() => await rider.AssertProblems([]);
 
-    /// <summary>Other projects still have the package then, but this one has to be ordinary C# again.</summary>
+    /// <summary>Other projects still have the package then, but these have to be ordinary C# again.</summary>
     [Fact]
     public async Task TheErrorsComeAndGoWithThePackageReference()
     {
-        await rider.AssertProblems([]);
-        foreach (PackageReference how in new[] { PackageReference.CommentedOut, PackageReference.Removed })
-        {
-            rider.Solution.ReferencePackage(how);
-            await rider.AssertProblems(rider.Solution.InToggledWithoutPackage);
+        await rider.WaitUntilLoaded();
+        rider.Solution.ReferencePackage(PackageReference.CommentedOut, SampleSolution.Toggled);
+        rider.Solution.ReferencePackage(PackageReference.Removed, SampleSolution.AlsoToggled);
+        await rider.AssertProblems(SampleSolution.WithoutPackage(SampleSolution.Toggled, SampleSolution.AlsoToggled));
 
-            rider.Solution.ReferencePackage(PackageReference.Installed);
-            await rider.AssertProblems([]);
-        }
+        rider.Solution.ReferencePackage(PackageReference.Installed, SampleSolution.Toggled);
+        rider.Solution.ReferencePackage(PackageReference.Installed, SampleSolution.AlsoToggled);
+        await rider.AssertProblems([]);
     }
 }

@@ -5,33 +5,26 @@ using System.Threading;
 namespace ConstGenerics.Tests.Shared;
 
 /// <summary>
-/// Limits how many IDEs run at once: the classes of tests run at the same time, and
-/// each IDE takes a few gigabytes of memory.
+/// Only one instance of an IDE runs at a time, because each takes a few gigabytes of memory. The classes of tests still
+/// run at the same time, so the next one packs, restores and builds what it needs while it waits.
 /// </summary>
 internal static class IdeTurn
 {
-    /// <summary>One for each 8 GB of memory, but no more than four.</summary>
-    private static readonly int Limit = (int)Math.Clamp(Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (8.0 * (1 << 30))), 1, 4);
-
-    /// <summary>Waits until another IDE may start. Its turn ends when the result is disposed.</summary>
-    /// <remarks>Files, because Windows closes them when a test run is stopped, so that its turns end too.</remarks>
+    /// <summary>Waits until the IDE of this test project may start. Its turn ends when the result is disposed.</summary>
+    /// <remarks>A file, because Windows closes it when a test run is stopped, so that its turn ends too.</remarks>
     public static IDisposable Wait()
     {
-        string folder = Path.Combine(Repository.Folder, "artifacts", "ide-tests");
+        string folder = Path.Combine(Path.GetTempPath(), "ConstGenerics.Tests"); // the same for all copies of this repository
         Directory.CreateDirectory(folder);
-        for (int i = 0; ; i = (i + 1) % Limit)
+        while (true)
         {
             try
             {
-                return new FileStream(Path.Combine(folder, $"turn{i + 1}.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException) when (i < Limit - 1)
-            {
-                // taken: try the next one
+                return new FileStream(Path.Combine(folder, typeof(IdeTurn).Assembly.GetName().Name + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
             catch (IOException)
             {
-                Thread.Sleep(200);
+                Thread.Sleep(100);
             }
         }
     }

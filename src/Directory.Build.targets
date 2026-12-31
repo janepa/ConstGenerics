@@ -3,6 +3,7 @@
   <ItemGroup Condition="'$(PackageFolder)' != ''">
     <_PackageOutput Include="$(TargetPath)" />
     <_PackageOutput Include="$(TargetDir)$(TargetName).xml" Condition="'$(GenerateDocumentationFile)' == 'true'" />
+    <_PackageOutput Include="@(PackageFile->'$(TargetDir)%(Identity)')" />
   </ItemGroup>
 
   <Target Name="CopyToPackageLayout" AfterTargets="Build" DependsOnTargets="_ReleasePackageFiles" Condition="'$(PackageFolder)' != ''">

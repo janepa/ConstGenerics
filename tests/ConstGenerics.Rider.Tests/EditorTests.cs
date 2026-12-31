@@ -22,8 +22,8 @@ public sealed class EditorTests(Rider rider)
     [InlineData("// more", "limited = new Limited<string, 9>();", true)]
     public async Task ErrorsWhileTyping(string place, string typed, bool isWrong)
     {
-        await rider.AssertProblems([]);
-        string[] lines = File.ReadAllLines(_file);
+        await rider.WaitUntilLoaded();
+        string[] lines = (await rider.Read(_file)).Split('\n');
         int line = Array.FindIndex(lines, l => l.Contains(place, StringComparison.Ordinal)) + 1;
         // A mistake after it shows when Rider has looked at the code.
         typed += "\n    int noSuchThing = noSuchName;";
@@ -63,7 +63,7 @@ public sealed class EditorTests(Rider rider)
     [InlineData(SampleSolution.Compiled, "Compiled.cs", "().|AddRow", "Grid<Rows + 1,Columns> AddRow()")]
     public async Task Hover(string project, string file, string text, string expected)
     {
-        await rider.AssertProblems([]);
+        await rider.WaitUntilLoaded();
         string shown = (await rider.Hover(rider.Solution.PathOf(project, file), text)).Tooltip;
         Assert.Contains(expected, shown);
         Assert.DoesNotMatch(@"IConst|\bHex\b|\bwhere\b", shown);
@@ -75,7 +75,7 @@ public sealed class EditorTests(Rider rider)
     [InlineData("Limited<byte, Limits.|Largest", "public static class Limits { public const int Largest = 64; }")]
     public async Task GoToDeclaration(string text, string line)
     {
-        await rider.AssertProblems([]);
+        await rider.WaitUntilLoaded();
         Assert.StartsWith(line, (await rider.Hover(_file, text)).Declaration.TrimStart());
     }
 
@@ -85,8 +85,8 @@ public sealed class EditorTests(Rider rider)
     [InlineData("Capacity", "Room", 2)]
     public async Task Rename(string name, string newName, int places)
     {
-        await rider.AssertProblems([]);
-        string before = File.ReadAllText(_file);
+        await rider.WaitUntilLoaded();
+        string before = await rider.Read(_file);
         Assert.Equal(places, before.Split(name).Length - 1);
         await Rename(name, newName);
         try
@@ -97,6 +97,7 @@ public sealed class EditorTests(Rider rider)
         finally
         {
             await Rename(newName, name);
+            await rider.AssertProblems([]); // the next test finds the old names
         }
 
         async Task Rename(string from, string to)

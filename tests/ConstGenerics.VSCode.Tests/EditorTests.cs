@@ -58,7 +58,7 @@ public abstract class EditorTests(VSCode code)
     [InlineData("Limited<byte, Limits.Largest", "public static class Limits { public const int Largest = 64; }")]
     public async Task GoToDefinition(string text, string line)
     {
-        await code.AssertProblems([]); // the solution is loaded then
+        await code.WaitUntilLoaded();
         Assert.Equal([("Edited.cs", line)], await code.GoToDefinition(_file, text));
     }
 
@@ -71,13 +71,15 @@ public abstract class EditorTests(VSCode code)
     [InlineData("return limited", "Limited<string, 8>? limited")]
     public async Task Hover(string text, string expected)
     {
-        await code.AssertProblems([]);
+        await code.WaitUntilLoaded();
         string shown = await code.Hover(_file, text);
         Assert.Contains(expected, shown);
         Assert.DoesNotMatch(@"IConst|Digits|\bHex\b", shown);
     }
 }
 
-public sealed class EditorWithCSharpExtension(VSCode code) : EditorTests(code), IClassFixture<VSCode>;
+[Collection(nameof(VSCode))]
+public sealed class EditorWithCSharpExtension(VSCode code) : EditorTests(code);
 
-public sealed class EditorWithDevKit(VSCodeWithDevKit code) : EditorTests(code), IClassFixture<VSCodeWithDevKit>;
+[Collection(nameof(VSCodeWithDevKit))]
+public sealed class EditorWithDevKit(VSCodeWithDevKit code) : EditorTests(code);

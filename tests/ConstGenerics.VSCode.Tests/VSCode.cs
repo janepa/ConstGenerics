@@ -21,7 +21,7 @@ namespace ConstGenerics.VSCode.Tests;
 /// copies of the installed C# extensions, so it neither sees nor changes those of the user. <c>Driver/driver.js</c> runs
 /// inside it and carries out what the tests ask for.
 /// </summary>
-/// <remarks>Each class of tests has one. The classes run at the same time, and the tests in a class one after the other.</remarks>
+/// <remarks>One without and one with the C# Dev Kit, one after the other. All tests of each share it.</remarks>
 public class VSCode : IAsyncLifetime
 {
     /// <summary>The C# extension, and the one that it depends on.</summary>
@@ -40,6 +40,7 @@ public class VSCode : IAsyncLifetime
     private Process? _process;
     private IDisposable? _turn;
     private int _questions;
+    private bool _isLoaded;
     private List<Problem> _problems = [];
     private TaskCompletionSource _changed = new();
 
@@ -53,10 +54,11 @@ public class VSCode : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _turn = IdeTurn.Wait();
         int number = Interlocked.Increment(ref s_count);
         string work = Package.CreateFolder($"code{number}");
         Solution = new SampleSolution($"solution{number}");
+
+        _turn = IdeTurn.Wait();
 
         string settings = Path.Combine(work, "user", "User");
         Directory.CreateDirectory(settings);
@@ -124,11 +126,21 @@ public class VSCode : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// Waits until the Problems panel shows the mistakes in the sample solution and nothing else, as it must when no test is
+    /// changing something. The first time, it has to stay that way for a while.
+    /// </summary>
+    internal async Task WaitUntilLoaded()
+    {
+        await AssertProblems([], stableSeconds: _isLoaded ? 0 : 2);
+        _isLoaded = true;
+    }
+
     /// <summary>The Problems panel shows the mistakes in the sample solution and the others that are given, and nothing else.</summary>
-    internal async Task AssertProblems(IEnumerable<Problem> others)
+    internal async Task AssertProblems(IEnumerable<Problem> others, double stableSeconds = 2)
     {
         List<Problem> expected = [.. Solution.Expected, .. others];
-        List<Problem> shown = await WaitForProblems(problems => problems.ToHashSet().SetEquals(expected));
+        List<Problem> shown = await WaitForProblems(problems => problems.ToHashSet().SetEquals(expected), stableSeconds);
         Assert.True(
             shown.ToHashSet().SetEquals(expected),
             $"Unexpected:\n{string.Join("\n", shown.Except(expected))}\nMissing:\n{string.Join("\n", expected.Except(shown))}\nShown:\n{string.Join("\n", Texts)}");
@@ -325,3 +337,9 @@ public sealed class VSCodeWithDevKit : VSCode
 {
     protected override bool UsesDevKit => true;
 }
+
+[CollectionDefinition(nameof(VSCode))]
+public sealed class VSCodeCollection : ICollectionFixture<VSCode>;
+
+[CollectionDefinition(nameof(VSCodeWithDevKit))]
+public sealed class VSCodeWithDevKitCollection : ICollectionFixture<VSCodeWithDevKit>;

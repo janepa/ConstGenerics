@@ -2,12 +2,12 @@
 
   <!-- Runtime library: the types that stand for constants in compiled code, such as Int<...> for 400. -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>net8.0;net11.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- The package ships only the DLL, so the PDB goes inside it: with Source Link, users can step into this code. -->
     <DebugType>embedded</DebugType>
-    <PackageFolder>lib\net8.0</PackageFolder>
+    <PackageFolder Condition="'$(TargetFramework)' != ''">lib\$(TargetFramework)</PackageFolder>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Shared\Arithmetic.cs;..\Shared\Operator.cs;..\Shared\Values.cs;..\Shared\Names.cs" LinkBase="Shared" />

@@ -4,8 +4,13 @@ using Xunit;
 
 namespace ConstGenerics.VisualStudio.Tests;
 
+/// <summary>The tests that share a Visual Studio, one after the other. Each leaves the solution as it was.</summary>
+[CollectionDefinition(nameof(VisualStudio))]
+public sealed class VisualStudioCollection : ICollectionFixture<VisualStudio>;
+
 /// <summary>What a user sees in Visual Studio after opening a solution, without doing anything.</summary>
-public sealed class ErrorListTests(VisualStudio visualStudio) : IClassFixture<VisualStudio>
+[Collection(nameof(VisualStudio))]
+public sealed class ErrorListTests(VisualStudio visualStudio)
 {
     /// <summary>
     /// Every marked line is reported, and nothing else, also not for a moment while Visual Studio is loading. The marked lines
@@ -15,8 +20,8 @@ public sealed class ErrorListTests(VisualStudio visualStudio) : IClassFixture<Vi
     public void ShowsTheMarkedLinesOnly()
     {
         Assert.NotEmpty(visualStudio.Solution.Expected);
-        visualStudio.AssertErrors([]);
-        Assert.Empty(visualStudio.Seen.Except(visualStudio.Solution.Expected));
+        Assert.Equal(visualStudio.Solution.Expected.ToHashSet(), visualStudio.ShownAfterLoading.ToHashSet());
+        Assert.Empty(visualStudio.SeenWhileLoading.Except(visualStudio.Solution.Expected));
     }
 
     [Fact]

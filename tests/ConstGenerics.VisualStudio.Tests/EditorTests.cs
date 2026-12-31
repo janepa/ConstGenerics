@@ -6,7 +6,8 @@ using Xunit;
 namespace ConstGenerics.VisualStudio.Tests;
 
 /// <summary>Typing, completion and navigation, which Visual Studio does in its own process and in its compiler service.</summary>
-public sealed class EditorTests(VisualStudio visualStudio) : IClassFixture<VisualStudio>
+[Collection(nameof(VisualStudio))]
+public sealed class EditorTests(VisualStudio visualStudio)
 {
     private readonly string _file = visualStudio.Solution.PathOf(SampleSolution.Edited, "Edited.cs");
 

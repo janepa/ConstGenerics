@@ -16,7 +16,7 @@ using Xunit;
 namespace ConstGenerics.VisualStudio.Tests;
 
 /// <summary>The installed Visual Studio, in an instance of its own on a hidden desktop, with the sample solution open.</summary>
-/// <remarks>Each class of tests has one. The classes run at the same time, and the tests in a class one after the other.</remarks>
+/// <remarks>Only one runs at a time. The tests that need no fresh one share it: see <see cref="VisualStudioCollection"/>.</remarks>
 public sealed class VisualStudio : IDisposable
 {
     private const string ProgId = "VisualStudio.DTE.18.0";
@@ -27,28 +27,38 @@ public sealed class VisualStudio : IDisposable
     /// </summary>
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(50);
 
-    private static int s_count;
-
     private readonly DTE2 _dte;
     private readonly Process _process;
     private readonly nint _window;
     private readonly SampleSolution? _solution;
     private readonly Dictionary<Problem, string> _texts = [];
+    private HashSet<Problem> _lastExpected = [];
 
     /// <summary>The processes of its services, such as the one that finds errors. If one crashes, it quietly starts another.</summary>
     private readonly Dictionary<int, Process> _services = [];
     private readonly IDisposable _turn = IdeTurn.Wait();
 
-    /// <summary>With a solution of its own, for the tests in a class.</summary>
+    /// <summary>For the tests that share it. The solution is loaded then.</summary>
     public VisualStudio()
-        : this(new SampleSolution($"{Interlocked.Increment(ref s_count)}"))
+        : this(new SampleSolution("solution"))
     {
+        try
+        {
+            ShownAfterLoading = WaitForErrorList(Solution.Expected.ToHashSet().SetEquals, stableSeconds: 5);
+            SeenWhileLoading = [.. Seen];
+        }
+        catch
+        {
+            Close();
+            throw;
+        }
     }
 
     internal VisualStudio(SampleSolution solution)
         : this(solution.FullName, solution.SourceFiles)
     {
         _solution = solution;
+        _lastExpected = [.. solution.Expected];
     }
 
     /// <param name="files">The files to open in the editor.</param>
@@ -119,6 +129,12 @@ public sealed class VisualStudio : IDisposable
     /// <summary>All errors that were in the Error List at some moment when a test looked at it.</summary>
     internal HashSet<Problem> Seen { get; } = [];
 
+    /// <summary>What the Error List showed when the shared solution was loaded, or after two minutes.</summary>
+    internal IReadOnlyCollection<Problem> ShownAfterLoading { get; } = [];
+
+    /// <summary>All errors that it had until then, also for a moment.</summary>
+    internal IReadOnlyCollection<Problem> SeenWhileLoading { get; } = [];
+
     internal void ForgetSeen()
     {
         Seen.Clear();
@@ -158,11 +174,15 @@ public sealed class VisualStudio : IDisposable
         }
     }
 
-    /// <summary>Waits until the Error List has the marked lines of the solution and these, and checks that it has nothing else.</summary>
+    /// <summary>
+    /// Waits until the Error List has the marked lines of the solution and these, and checks that it has nothing else. If these
+    /// are the same as the last time, nothing shows that Visual Studio has looked at the code again, so this takes longer.
+    /// </summary>
     internal void AssertErrors(IEnumerable<Problem> more)
     {
         HashSet<Problem> expected = [.. _solution?.Expected ?? [], .. more];
-        List<Problem> shown = WaitForErrorList(expected.SetEquals, stableSeconds: 5);
+        List<Problem> shown = WaitForErrorList(expected.SetEquals, stableSeconds: _lastExpected.SetEquals(expected) ? 5 : 2);
+        _lastExpected = expected;
         Assert.True(expected.SetEquals(shown), $"Unexpected:\n{string.Join("\n", shown.Except(expected).Select(p => $"{p}: {_texts[p]}"))}\nMissing:\n{string.Join("\n", expected.Except(shown))}");
         AssertNoCrash();
     }

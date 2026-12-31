@@ -19,10 +19,10 @@ namespace ConstGenerics.Rider.Tests;
 /// <summary>
 /// The installed Rider on a hidden desktop, with the plugin as it is in this repository, and the sample solution open. It has settings, plugins
 /// and caches of its own, so it neither sees nor changes those of the user. The tests ask it for the errors in a file
-/// through its MCP server, which is off in Rider by default and only switched on in these settings. What the tests type is
-/// in a script for the plugin that JetBrains tests its IDEs with, which comes with Rider.
+/// through its MCP server, which is off in Rider by default and only switched on in these settings.
 /// </summary>
 /// <remarks>
+/// Each collection of tests has one, and only one runs at a time.
 /// Settings of its own also means no licence, and Rider may ask for one in a window that nobody sees. So the tests copy
 /// the <c>rider.key</c> in the settings folder of the user's Rider, or the file in the variable <c>RIDER_LICENSE_FILE</c>, and
 /// delete the copy at the end.
@@ -32,12 +32,17 @@ public class Rider : IAsyncLifetime
     private const string Version = "2026.3"; // as in ConstGenerics.Rider.csproj
 
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(1) };
+    /// <summary>Its settings, caches, plugins and logs.</summary>
     private readonly string _work;
     private readonly string _license;
     private IDisposable? _turn;
     private Process? _process;
     private int _port;
     private int _requests;
+    private bool _isLoaded;
+
+    /// <summary>Whether Rider showed the mistakes in the sample solution and nothing else the last time, and nothing was typed since.</summary>
+    private bool _isUnchanged;
 
     /// <summary>All texts that Rider has shown, for a test that fails.</summary>
     private readonly SortedSet<string> _texts = [];
@@ -50,22 +55,19 @@ public class Rider : IAsyncLifetime
         _license = Path.Combine(_work, "config", "rider.key");
     }
 
+    /// <summary>What Rider shows after the first start.</summary>
+    protected virtual IEnumerable<string> FirstFiles => Solution.SourceFiles;
+
     /// <summary>Whether the plugin is there from the start. If not, the package has to add it.</summary>
     protected virtual bool HasPlugin => true;
 
     internal SampleSolution Solution { get; private set; } = null!;
 
-    /// <summary>The names in each completion list, in the order of <see cref="CompletionCase.All"/>.</summary>
-    internal List<string[]> CompletionLists { get; } = [];
-
     internal string PluginsFolder => Path.Combine(_work, "plugins");
 
     internal string ConfigFolder => Path.Combine(_work, "config");
 
-    /// <summary>Where Rider and its backend write their logs.</summary>
-    internal string Logs => Path.Combine(_work, "log");
-
-    public async ValueTask InitializeAsync()
+    public virtual async ValueTask InitializeAsync()
     {
         string license = Environment.GetEnvironmentVariable("RIDER_LICENSE_FILE") is { Length: > 0 } file
             ? file
@@ -75,8 +77,8 @@ public class Rider : IAsyncLifetime
             throw new InvalidOperationException($"These tests need the licence of your Rider, but '{license}' doesn't exist. Activate Rider, or set RIDER_LICENSE_FILE.");
         }
 
+        Solution = CreateSolution();
         _turn = IdeTurn.Wait();
-        Solution = new SampleSolution(HasPlugin ? "solution" : "solution-without-plugin");
         if (HasPlugin)
         {
             ZipFile.ExtractToDirectory(Package.RiderPlugin, PluginsFolder);
@@ -104,15 +106,31 @@ public class Rider : IAsyncLifetime
             }]]></component>
             </application>
             """);
-        string script = Path.Combine(_work, "completion.txt");
-        if (HasPlugin)
-        {
-            CompletionCase.WriteFiles(Solution);
-            File.WriteAllLines(script, CompletionCase.Script);
-        }
+        File.Copy(license, _license);
+        _http.BaseAddress = new Uri($"http://127.0.0.1:{_port}/stream");
+        _http.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
+        await Start([]);
+        await Open(FirstFiles);
+    }
 
-        string properties = Path.Combine(_work, "idea.properties");
+    /// <summary>Starts Rider again. It carries out the script as soon as it has the solution, in the file that it shows.</summary>
+    protected async Task Restart(IEnumerable<string> script)
+    {
+        await Stop();
+        _texts.Clear();
+        _http.DefaultRequestHeaders.Remove("mcp-session-id");
+        await Start([.. script]);
+    }
+
+    private protected virtual SampleSolution CreateSolution() => new("solution");
+
+    protected Task OpenAll() => Open(Solution.SourceFiles);
+
+    private async Task Start(string[] script)
+    {
+        string scriptFile = Path.Combine(_work, "script.txt"), properties = Path.Combine(_work, "idea.properties");
         string work = _work.Replace('\\', '/');
+        File.WriteAllLines(scriptFile, script);
         File.WriteAllText(properties, $"""
             idea.config.path={work}/config
             idea.system.path={work}/system
@@ -124,33 +142,9 @@ public class Rider : IAsyncLifetime
             jb.consents.confirmation.enabled=false
             nosplash=true
             completion.command.report.dir={work}/completion
-            {(HasPlugin ? $"testscript.filename={script.Replace('\\', '/')}" : "")}
+            {(script.Length > 0 ? $"testscript.filename={scriptFile.Replace('\\', '/')}" : "")}
             """);
-
-        File.Copy(license, _license);
         Environment.SetEnvironmentVariable("RIDER_PROPERTIES", properties);
-        _http.BaseAddress = new Uri($"http://127.0.0.1:{_port}/stream");
-        _http.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
-        await Start();
-        if (HasPlugin)
-        {
-            await ReadCompletionLists(); // first: the script types in the file that Rider shows
-        }
-
-        await Open(Solution.SourceFiles);
-    }
-
-    internal async Task Restart()
-    {
-        await Stop();
-        _texts.Clear();
-        _http.DefaultRequestHeaders.Remove("mcp-session-id");
-        await Start();
-        await Open(Solution.SourceFiles);
-    }
-
-    private async Task Start()
-    {
         _process = HiddenDesktop.Start(Path.Combine(Find(), "bin", "rider64.exe"), $"\"{Solution.FullName}\"");
         await Connect();
         string[] files = Solution.SourceFiles.ToArray();
@@ -194,49 +188,73 @@ public class Rider : IAsyncLifetime
         }
     }
 
-    /// <summary>Waits for the end of the script. A list that is missing makes its test fail, not all.</summary>
-    private async Task ReadCompletionLists()
+    /// <summary>The names in each completion list that the script has shown.</summary>
+    protected async Task<List<string[]>> ReadCompletionLists()
     {
         string folder = Path.Combine(_work, "completion");
-        string last = CompletionCase.All[^1].PathIn(Solution);
-        for (var total = Stopwatch.StartNew(); total.Elapsed < TimeSpan.FromMinutes(4) && !await IsEdited(); await Task.Delay(200))
-        {
-        }
-
+        var lists = new List<string[]>();
         string[] reports = Directory.Exists(folder) ? Directory.GetFiles(folder) : [];
         foreach (string report in reports.Order())
         {
-            CompletionLists.Add([.. JsonNode.Parse(await File.ReadAllTextAsync(report))!["items"]!.AsArray().Select(i => i!["name"]!.GetValue<string>())]);
+            lists.Add([.. JsonNode.Parse(await File.ReadAllTextAsync(report))!["items"]!.AsArray().Select(i => i!["name"]!.GetValue<string>())]);
         }
 
-        async Task<bool> IsEdited()
+        return lists;
+    }
+
+    /// <summary>What Rider and its backend have logged as an error.</summary>
+    /// <remarks>
+    /// Not counted is <c>RoslynCompletionProvider</c>: with any package that has completion providers for Roslyn, Rider also asks
+    /// those, sometimes before they have the text that was just typed. Nor <c>DictionaryFileUpdater</c>: Rider's own usage statistics.
+    /// </remarks>
+    internal async Task<List<string>> ReadErrors()
+    {
+        var errors = new List<string>();
+        foreach (string log in Directory.GetFiles(Path.Combine(_work, "log"), "backend.*.log"))
         {
-            try
+            using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            while (await reader.ReadLineAsync(TestContext.Current.CancellationToken) is { } line)
             {
-                return await File.ReadAllTextAsync(last) != CompletionCase.All[^1].Code;
+                if (line.Contains(" |E| ") && !line.Contains(" |E| RoslynCompletionProvider ") && !line.Contains(" |E| DictionaryFileUpdater ") && !line.Contains("Non-physical declaration is collected!"))
+                {
+                    errors.Add(line);
+                }
             }
-            catch (IOException)
-            {
-                return false; // Rider is saving it
-            }
+        }
+
+        return errors;
+    }
+
+    /// <summary>
+    /// Waits until Rider shows the mistakes in the sample solution and nothing else, as it must when no test is changing something.
+    /// The first time, it has to stay that way for a while. Asking takes a second or more, so it only asks again after a change.
+    /// </summary>
+    internal async Task WaitUntilLoaded()
+    {
+        if (!_isUnchanged)
+        {
+            await AssertProblems([], stableSeconds: _isLoaded ? 0 : 2);
+            _isLoaded = true;
         }
     }
 
     /// <summary>The marked lines and these are reported, and nothing else.</summary>
-    internal async Task AssertProblems(IEnumerable<Problem> others)
+    internal async Task AssertProblems(IEnumerable<Problem> others, double stableSeconds = 2)
     {
+        _isUnchanged = false;
         List<Problem> expected = [.. Solution.Expected, .. others];
-        List<Problem> shown = await WaitForProblems(problems => problems.ToHashSet().SetEquals(expected));
+        List<Problem> shown = await WaitForProblems(problems => problems.ToHashSet().SetEquals(expected), stableSeconds);
         Assert.True(
             shown.ToHashSet().SetEquals(expected),
             $"Unexpected:\n{string.Join("\n", shown.Except(expected))}\nMissing:\n{string.Join("\n", expected.Except(shown))}\nShown:\n{string.Join("\n", _texts)}");
+        _isUnchanged = !others.Any();
     }
 
     /// <summary>
     /// Waits until Rider shows what is expected and stays that way for a while, then returns what it shows.
     /// If nothing has changed for a while, it returns what is there.
     /// </summary>
-    private async Task<List<Problem>> WaitForProblems(Func<IReadOnlyCollection<Problem>, bool> expected)
+    private async Task<List<Problem>> WaitForProblems(Func<IReadOnlyCollection<Problem>, bool> expected, double stableSeconds)
     {
         string[] files = [.. Solution.SourceFiles];
         var total = Stopwatch.StartNew();
@@ -273,7 +291,7 @@ public class Rider : IAsyncLifetime
                 since.Restart();
             }
 
-            if ((isExpected && since.Elapsed >= TimeSpan.FromSeconds(2)) || unchanged.Elapsed > TimeSpan.FromSeconds(20) || total.Elapsed > TimeSpan.FromMinutes(2))
+            if ((isExpected && since.Elapsed.TotalSeconds >= stableSeconds) || unchanged.Elapsed > TimeSpan.FromSeconds(20) || total.Elapsed > TimeSpan.FromMinutes(2))
             {
                 Assert.True(complete, "Rider didn't analyze all files. If it shows a window, such as the one for the licence, it waits for an answer.");
                 return problems.Distinct().ToList();
@@ -318,7 +336,8 @@ public class Rider : IAsyncLifetime
     /// <summary>Replaces some text in the editor, or takes that back.</summary>
     internal async Task Replace(string file, string oldText, string newText)
     {
-        string text = File.ReadAllText(file);
+        _isUnchanged = false;
+        string text = await Read(file); // Rider may not have saved the last change yet
         string[] before = text.Split('\n');
         string[] after = text.Replace(oldText, newText).Split('\n');
         JsonNode? result = await Ask("apply_patch", new JsonObject

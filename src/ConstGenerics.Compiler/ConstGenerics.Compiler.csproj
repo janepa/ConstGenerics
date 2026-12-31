@@ -2,20 +2,59 @@
 
   <!--
     On Windows, builds run this program instead of the C# compiler, and it runs the compiler with ConstGenerics.StartupHook.
-    For .NET Framework, because every Windows has that, for every processor, and it starts fast.
+    It runs on the .NET runtime of the SDK that builds the project: see ConstGenerics.targets.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net472</TargetFramework>
-    <Prefer32Bit>false</Prefer32Bit>
-    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
-    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <TargetFramework>net11.0</TargetFramework>
+    <RollForward>Major</RollForward>
     <DebugType>embedded</DebugType>
     <PackageFolder>tools</PackageFolder>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+
+    <!-- It runs for every project, and only for a moment. So it leaves out what takes time when a program starts. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <EventSourceSupport>false</EventSourceSupport>
+    <StartupHookSupport>false</StartupHookSupport>
+    <TieredPGO>false</TieredPGO>
+
+    <!-- CreateStarters makes one for each kind of processor instead. -->
+    <UseAppHost>false</UseAppHost>
   </PropertyGroup>
 
   <ItemGroup>
     <Compile Include="..\Shared\Names.cs" LinkBase="Shared" />
   </ItemGroup>
+
+  <!-- The .exe files that start ConstGenerics.Compiler.dll, one for each .NET SDK for Windows. -->
+  <ItemGroup>
+    <Starter Include="win-x64;win-arm64;win-x86" />
+    <Starter Update="@(Starter)" Pack="Microsoft.NETCore.App.Host.%(Identity)" File="runtimes\%(Identity)\native\apphost.exe" />
+    <Starter Update="@(Starter)" Source="$(NetCoreTargetingPackRoot)\%(Pack)\$(BundledNETCoreAppPackageVersion)\%(File)" />
+    <PackageFile Include="$(AssemblyName).runtimeconfig.json;@(Starter->'$(AssemblyName).%(Identity).exe')" />
+  </ItemGroup>
+
+  <!-- An SDK may only bring the one for its own processor. NuGet has the others. -->
+  <Target Name="DownloadStarters" BeforeTargets="CollectPackageDownloads">
+    <ItemGroup>
+      <PackageDownload Include="@(Starter->'%(Pack)')" Version="[$(BundledNETCoreAppPackageVersion)]" Condition="!Exists('%(Source)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="FindStarters">
+    <ItemGroup>
+      <Starter Update="@(Starter)" Condition="!Exists('%(Source)')" Source="$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))$([System.String]::Copy('%(Pack)').ToLowerInvariant())\$(BundledNETCoreAppPackageVersion)\%(File)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CreateStarters" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="FindStarters"
+          Inputs="@(Starter->'%(Source)');@(IntermediateAssembly);$(MSBuildProjectFullPath)" Outputs="@(Starter->'$(OutDir)$(AssemblyName).%(Identity).exe')">
+    <CreateAppHost AppHostSourcePath="%(Starter.Source)" AppHostDestinationPath="$(OutDir)$(AssemblyName).%(Starter.Identity).exe"
+                   AppBinaryName="$(AssemblyName).dll" IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')" />
+    <ItemGroup>
+      <FileWrites Include="$(OutDir)$(AssemblyName).%(Starter.Identity).exe" />
+    </ItemGroup>
+  </Target>
 
 </Project>

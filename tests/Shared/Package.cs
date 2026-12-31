@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace ConstGenerics.Tests.Shared;
 
@@ -12,6 +13,7 @@ internal static class Package
     /// <summary>A folder of its own for each test project, because they may run at the same time.</summary>
     public static readonly string Folder = Path.Combine(Repository.Folder, "artifacts", "tests", typeof(Package).Assembly.GetName().Name!);
 
+    private static readonly Lock PackLock = new();
     private static readonly Lazy<string> Packed = new(() => Pack(""));
     private static readonly Lazy<string> PackedUpdate = new(() => Pack(".1"));
     private static readonly Lazy<string> PackedFailure = new(() => Pack(".0"));
@@ -105,6 +107,14 @@ internal static class Package
     }
 
     private static string Pack(string suffix)
+    {
+        lock (PackLock) // they use the same folder for the build
+        {
+            return PackNow(suffix);
+        }
+    }
+
+    private static string PackNow(string suffix)
     {
         DeleteOldFolders();
         string version = $"0.0.0-test.{DateTime.UtcNow:yyyyMMddHHmmss}{suffix}";

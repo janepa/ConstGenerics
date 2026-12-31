@@ -56,18 +56,24 @@ These tests start the installed Visual Studio 2026, open a solution that uses a 
 dotnet test --project tests/ConstGenerics.VisualStudio.Tests
 ```
 
-Visual Studio runs on a desktop that you don't see, next to any that you have open. Each test class starts its own, one for each 8 GB of memory at the same time, and four at most. They aren't part of the default build. Run them before a release, and after an update of Visual Studio. GitHub runs them every week ([visual-studio.yml](.github/workflows/visual-studio.yml)).
+While you work on something, run only the tests for it. This also works in VS Code and Rider:
+
+```
+dotnet test --project tests/ConstGenerics.VisualStudio.Tests --filter-class "*EditorTests"
+```
+
+Visual Studio runs on a desktop that you don't see, next to any that you have open. Only one runs at a time, because each takes a few gigabytes of memory. Starting it and loading the solution takes most of the time, so most test classes share one. Give a test a Visual Studio of its own only if it needs one that hasn't seen the package before. They aren't part of the default build. Run them before a release, and after an update of Visual Studio. GitHub runs them every week ([visual-studio.yml](.github/workflows/visual-studio.yml)).
 
 ## Tests in VS Code and Rider
 
-They do the same in the installed VS Code (with the C# extension) and Rider, with the same solution. Each uses settings folders of its own, so yours stay as they are.
+They do the same in the installed VS Code (with the C# extension) and Rider, with the same solution. Each uses settings folders of its own, so yours stay as they are. Here too, only one instance of each runs at a time. The three test projects can run at the same time, which needs about 8 GB of free memory.
 
 ```
 dotnet test --project tests/ConstGenerics.VSCode.Tests
 dotnet test --project tests/ConstGenerics.Rider.Tests
 ```
 
-Rider only starts if it's activated. So its tests copy the file with your licence to their own settings folder, and delete the copy at the end. `InstallationTests` starts a Rider without the plugin, and checks that the package adds it. GitHub runs the tests in VS Code every week ([vscode.yml](.github/workflows/vscode.yml)), but can't run those in Rider.
+Rider only starts if it's activated. So its tests copy the file with your licence to their own settings folder, and delete the copy at the end. `InstallationTests` starts a Rider without the plugin, and checks that the package adds it. After the restart, that Rider also types what `CompletionTests` checks. GitHub runs the tests in VS Code every week ([vscode.yml](.github/workflows/vscode.yml)), but can't run those in Rider.
 
 ## The Rider plugin
 
@@ -103,11 +109,11 @@ For a new Rider release, change `RiderVersion` and `RiderBuild` in the project f
 
 | Folder | What it is |
 |---|---|
-| `src/ConstGenerics` | The runtime library (`net8.0`): `IConst<T>` and the types that stand for constants. |
+| `src/ConstGenerics` | The runtime library (`net8.0` and `net11.0`): `IConst<T>` and the types that stand for constants. |
 | `src/ConstGenerics.CompilerExtension` | The patches for the C# compiler, and the analyzer that reports CG0001 and CG0002 (`netstandard2.0`, Roslyn 5.12). Harmony is embedded in it. |
 | `src/ConstGenerics.Editor` | What only an editor needs: completion of constants, and everything that lets a running compiler service switch to const generics without showing false errors. |
 | `src/ConstGenerics.StartupHook` | Loads the extension into the compiler, its server or Visual Studio's service. |
-| `src/ConstGenerics.Compiler` | A small program that builds run instead of the compiler. It runs the real one with the startup hook. |
+| `src/ConstGenerics.Compiler` | A small program that builds on Windows run instead of the compiler (`net11.0`). It runs the real one with the startup hook. |
 | `src/ConstGenerics.BuildTasks` | The build tasks that editors run when they load a project: `ExtendEditor` for Visual Studio and VS Code, `AddRiderPlugin` for Rider. |
 | `src/ConstGenerics.Package` | Packs all of this into the NuGet package, with the MSBuild targets. |
 | `src/ConstGenerics.Rider` | See [The Rider plugin](#the-rider-plugin). |
@@ -203,7 +209,9 @@ The parser first tries to read type arguments as C# does. Only if that fails, an
 
 ### Builds
 
-The compiler must be extended before it reads the first file, and analyzers are loaded too late for that. So the package replaces the compiler with `ConstGenerics.Compiler.exe` (`CscToolExe`), which runs the real one with a startup hook. The hook also needs its own compiler server, because the usual one is shared with projects that don't have the package. The server's name depends on the package's path and version, so an update gets a new one.
+The compiler must be extended before it reads the first file, and analyzers are loaded too late for that. So on Windows, the package replaces the compiler with `ConstGenerics.Compiler` (`CscToolExe`), which runs the real one with a startup hook. It has an `.exe` for each kind of processor (`win-x64`, `win-arm64`, `win-x86`), and the build takes the one that the SDK is for, with the SDK's own .NET runtime. The hook also needs its own compiler server, because the usual one is shared with projects that don't have the package. The server's name depends on the package's path and version, so an update gets a new one.
+
+`csc` mostly just sends its work to that server. Extending the compiler takes about half a second, so the hook only does it in the process that compiles. For that, it puts its own method in the field where `csc` keeps the one that compiles without a server. If a new SDK doesn't have that field, `csc` is extended right away: that works too, but each project takes longer.
 
 ### Visual Studio
 

@@ -8,8 +8,8 @@ using Xunit;
 namespace ConstGenerics.Rider.Tests;
 
 /// <summary>What Rider lists while a user types, and what it inserts.</summary>
-[Collection(nameof(Rider))]
-public sealed class CompletionTests(Rider rider)
+[Collection(nameof(RiderWithoutPlugin))]
+public sealed class CompletionTests(RiderWithoutPlugin rider)
 {
     public static TheoryData<string> Cases => [.. CompletionCase.All.Select(c => c.Name)];
 
@@ -83,6 +83,19 @@ internal sealed record CompletionCase(string Name, string Code, string Typed, st
         foreach (CompletionCase test in All)
         {
             File.WriteAllText(test.PathIn(solution), test.Code);
+        }
+    }
+
+    /// <summary>Whether Rider has carried out the script, up to its last line, or not yet.</summary>
+    public static bool IsDone(SampleSolution solution)
+    {
+        try
+        {
+            return File.ReadAllText(All[^1].PathIn(solution)) != All[^1].Code;
+        }
+        catch (IOException)
+        {
+            return false; // Rider is saving it
         }
     }
 

@@ -38,8 +38,13 @@ internal static class StartupHook
                     Extend(AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(Compiler)), inEditor: false);
                     break;
                 case "csc":
-                    // It usually passes its work on to the server, and doesn't load the compiler at all.
-                    ExtendWhenLoaded(inEditor: false);
+                    // It usually passes its work on to the server. Extending the compiler takes longer than most compilations, so
+                    // only when it has to do the work itself.
+                    if (!ExtendBeforeCompiling())
+                    {
+                        ExtendWhenLoaded(inEditor: false);
+                    }
+
                     break;
                 default:
                     lock (Lock)
@@ -63,6 +68,39 @@ internal static class StartupHook
         using Process process = Process.GetCurrentProcess();
         string file = Path.Combine(Path.GetTempPath(), Names.TemporaryFolder, $"{process.Id}-{process.StartTime.ToFileTimeUtc()}.asked");
         return File.Exists(file) ? File.ReadLines(file).LastOrDefault(File.Exists) : null;
+    }
+
+    /// <summary>
+    /// The program csc has the method that compiles without a server in a field: the C# compiler makes one for each delegate of a
+    /// static method. It only fills the field if it is empty, so this puts a method there that extends the compiler first.
+    /// </summary>
+    /// <returns>False if this version of csc is different.</returns>
+    private static bool ExtendBeforeCompiling()
+    {
+        const BindingFlags Any = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        Assembly csc = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName("csc"));
+        FieldInfo? field = csc.GetType(Compiler + ".CommandLine.Program")?.GetNestedType("<>O", Any)?.GetFields(Any)
+            .SingleOrDefault(f => f.FieldType.Name == "CompileFunc");
+        MethodInfo? run = csc.GetType(Compiler + ".CommandLine.Csc")?.GetMethod("Run", Any);
+        if (field is null || run?.GetParameters() is not [_, { ParameterType: var paths }, _, _])
+        {
+            return false;
+        }
+
+        MethodInfo compile = typeof(StartupHook).GetMethod(nameof(Compile), Any)!.MakeGenericMethod(paths);
+        if (Delegate.CreateDelegate(field.FieldType, run, compile, throwOnBindFailure: false) is not { } function)
+        {
+            return false;
+        }
+
+        field.SetValue(null, function);
+        return true;
+    }
+
+    private static int Compile<TPaths>(MethodInfo run, string[] arguments, TPaths paths, TextWriter output, object analyzerLoader)
+    {
+        Extend(AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(Compiler)), inEditor: false);
+        return (int)run.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, [arguments, paths, output, analyzerLoader], culture: null)!;
     }
 
     /// <summary>The runtime reports a new assembly on the thread that loads it, before that thread can use it.</summary>

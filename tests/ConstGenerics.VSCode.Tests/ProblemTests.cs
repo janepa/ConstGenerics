@@ -16,22 +16,23 @@ public abstract class ProblemTests(VSCode code)
     [Fact]
     public async Task OnlyMistakesAreReported() => await code.AssertProblems([]);
 
-    /// <summary>Other projects still have the package then, but this one has to be ordinary C# again.</summary>
+    /// <summary>Other projects still have the package then, but these have to be ordinary C# again.</summary>
     [Fact]
     public async Task TheErrorsComeAndGoWithThePackageReference()
     {
-        await code.AssertProblems([]);
-        foreach (PackageReference how in new[] { PackageReference.CommentedOut, PackageReference.Removed })
-        {
-            code.Solution.ReferencePackage(how);
-            await code.AssertProblems(code.Solution.InToggledWithoutPackage);
+        await code.WaitUntilLoaded();
+        code.Solution.ReferencePackage(PackageReference.CommentedOut, SampleSolution.Toggled);
+        code.Solution.ReferencePackage(PackageReference.Removed, SampleSolution.AlsoToggled);
+        await code.AssertProblems(SampleSolution.WithoutPackage(SampleSolution.Toggled, SampleSolution.AlsoToggled));
 
-            code.Solution.ReferencePackage(PackageReference.Installed);
-            await code.AssertProblems([]);
-        }
+        code.Solution.ReferencePackage(PackageReference.Installed, SampleSolution.Toggled);
+        code.Solution.ReferencePackage(PackageReference.Installed, SampleSolution.AlsoToggled);
+        await code.AssertProblems([]);
     }
 }
 
-public sealed class ProblemsWithCSharpExtension(VSCode code) : ProblemTests(code), IClassFixture<VSCode>;
+[Collection(nameof(VSCode))]
+public sealed class ProblemsWithCSharpExtension(VSCode code) : ProblemTests(code);
 
-public sealed class ProblemsWithDevKit(VSCodeWithDevKit code) : ProblemTests(code), IClassFixture<VSCodeWithDevKit>;
+[Collection(nameof(VSCodeWithDevKit))]
+public sealed class ProblemsWithDevKit(VSCodeWithDevKit code) : ProblemTests(code);

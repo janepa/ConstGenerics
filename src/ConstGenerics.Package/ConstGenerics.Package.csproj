@@ -2,7 +2,8 @@
 
   <!-- The NuGet package. It has no code of its own: the other projects put their files into PackageLayout, and this packs them. -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- Those of the runtime library. -->
+    <TargetFrameworks>net8.0;net11.0</TargetFrameworks>
     <IsPackable>true</IsPackable>
     <PackageId>ConstGenerics</PackageId>
     <Version Condition="'$(Version)' == ''">1.0.0-beta.1</Version>
@@ -20,21 +21,25 @@
     <NoWarn>$(NoWarn);NU5100</NoWarn>
   </PropertyGroup>
 
-  <!-- Only so they are built first: nothing is referenced, and they are not package dependencies. -->
+  <!-- Only so they are built first: nothing is referenced, and they are not package dependencies. Those without a runtime library
+       are each built for their own target framework, not for the ones above. -->
   <ItemGroup>
-    <ProjectReference Include="..\ConstGenerics\ConstGenerics.csproj;
-                               ..\ConstGenerics.CompilerExtension\ConstGenerics.CompilerExtension.csproj;
+    <ProjectReference Include="..\ConstGenerics\ConstGenerics.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
+    <ProjectReference Include="..\ConstGenerics.CompilerExtension\ConstGenerics.CompilerExtension.csproj;
                                ..\ConstGenerics.Editor\ConstGenerics.Editor.csproj;
                                ..\ConstGenerics.StartupHook\ConstGenerics.StartupHook.csproj;
                                ..\ConstGenerics.Compiler\ConstGenerics.Compiler.csproj;
                                ..\ConstGenerics.BuildTasks\ConstGenerics.BuildTasks.csproj"
-                      ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" PrivateAssets="all" />
+                      ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" UndefineProperties="TargetFramework" Private="false" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="$(PackageLayout)lib\net8.0\ConstGenerics.dll;$(PackageLayout)lib\net8.0\ConstGenerics.xml" Pack="true" PackagePath="lib\net8.0\" Visible="false" />
+    <None Include="$(PackageLayout)lib\net11.0\ConstGenerics.dll;$(PackageLayout)lib\net11.0\ConstGenerics.xml" Pack="true" PackagePath="lib\net11.0\" Visible="false" />
     <None Include="$(PackageLayout)analyzers\dotnet\cs\ConstGenerics.CompilerExtension.dll;$(PackageLayout)analyzers\dotnet\cs\ConstGenerics.Editor.dll" Pack="true" PackagePath="analyzers\dotnet\cs\" Visible="false" />
-    <None Include="$(PackageLayout)tools\ConstGenerics.StartupHook.dll;$(PackageLayout)tools\ConstGenerics.Compiler.exe;$(PackageLayout)tools\ConstGenerics.BuildTasks.dll" Pack="true" PackagePath="tools\" Visible="false" />
+    <None Include="$(PackageLayout)tools\ConstGenerics.StartupHook.dll;$(PackageLayout)tools\ConstGenerics.BuildTasks.dll" Pack="true" PackagePath="tools\" Visible="false" />
+    <None Include="$(PackageLayout)tools\ConstGenerics.Compiler.dll;$(PackageLayout)tools\ConstGenerics.Compiler.runtimeconfig.json" Pack="true" PackagePath="tools\" Visible="false" />
+    <None Include="$(PackageLayout)tools\ConstGenerics.Compiler.win-x64.exe;$(PackageLayout)tools\ConstGenerics.Compiler.win-arm64.exe;$(PackageLayout)tools\ConstGenerics.Compiler.win-x86.exe" Pack="true" PackagePath="tools\" Visible="false" />
     <!-- The plugin that BuildRiderPlugin has built (see CONTRIBUTING.md). Without it, the package works everywhere except in Rider. -->
     <None Include="$(RiderPlugin)" Condition="'$(RiderPlugin)' != ''" Pack="true" PackagePath="rider\" Visible="false" />
     <None Include="build\ConstGenerics.targets" Pack="true" PackagePath="build\" />

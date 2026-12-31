@@ -14,29 +14,9 @@ namespace ConstGenerics.Rider.Tests;
 [Collection(nameof(Rider))]
 public sealed class PluginTests(Rider rider)
 {
-    /// <summary>
-    /// Rider only logs an exception in one of its inspections or in the plugin, so nobody would notice it. Not counted is
-    /// <c>RoslynCompletionProvider</c>: with any package that has completion providers for Roslyn, Rider also asks those,
-    /// sometimes before they have the text that was just typed. Nor <c>DictionaryFileUpdater</c>: Rider's own usage statistics.
-    /// </summary>
+    /// <summary>Rider only logs an exception in one of its inspections or in the plugin, so nobody would notice it.</summary>
     [Fact]
-    public async Task RiderLogsNoErrors()
-    {
-        var errors = new List<string>();
-        foreach (string log in Directory.GetFiles(rider.Logs, "backend.*.log"))
-        {
-            using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-            while (await reader.ReadLineAsync(TestContext.Current.CancellationToken) is { } line)
-            {
-                if (line.Contains(" |E| ") && !line.Contains(" |E| RoslynCompletionProvider ") && !line.Contains(" |E| DictionaryFileUpdater ") && !line.Contains("Non-physical declaration is collected!"))
-                {
-                    errors.Add(line);
-                }
-            }
-        }
-
-        Assert.Empty(errors);
-    }
+    public async Task RiderLogsNoErrors() => Assert.Empty(await rider.ReadErrors());
 
     /// <summary>
     /// <c>BackendEnvironment.java</c> explains why the plugin needs this list. If this fails for a new version of Rider, the

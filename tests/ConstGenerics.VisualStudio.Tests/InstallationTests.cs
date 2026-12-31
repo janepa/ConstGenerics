@@ -5,16 +5,38 @@ using Xunit;
 
 namespace ConstGenerics.VisualStudio.Tests;
 
-/// <summary>Installing and updating the package while the solution is open, in a solution where no other project has it.</summary>
+/// <summary>
+/// Installing and updating the package while the solution is open, in a solution where no other project has it. Then opening
+/// the solution again, with the package and after it was removed.
+/// </summary>
 public sealed class InstallationTests
 {
     [Fact]
-    public void InstallAndUpdate()
+    public void InstallUpdateReopenAndRemove()
     {
         var solution = new SampleSolution("installation", SampleSolution.Toggled, SampleSolution.NoPackage);
+        List<Problem> others = solution.Expected.ToList();
         solution.ReferencePackage(PackageReference.Removed);
-        using var visualStudio = new VisualStudio(solution);
-        visualStudio.AssertErrors(solution.InToggledWithoutPackage);
+        _ = Package.UpdatedVersion; // before Visual Studio's turn
+        using (var visualStudio = new VisualStudio(solution))
+        {
+            InstallAndUpdate(solution, visualStudio);
+        }
+
+        using (var visualStudio = new VisualStudio(solution))
+        {
+            visualStudio.AssertErrors([]);
+            Assert.Empty(visualStudio.Seen.Except(others)); // not for a moment
+        }
+
+        solution.ReferencePackage(PackageReference.CommentedOut);
+        using var last = new VisualStudio(solution);
+        last.AssertErrors(SampleSolution.WithoutPackage(SampleSolution.Toggled));
+    }
+
+    private static void InstallAndUpdate(SampleSolution solution, VisualStudio visualStudio)
+    {
+        visualStudio.AssertErrors(SampleSolution.WithoutPackage(SampleSolution.Toggled));
 
         solution.ReferencePackage(PackageReference.Installed); // its compiler has never seen the package before
         visualStudio.AssertErrors([]);
@@ -41,31 +63,11 @@ public sealed class FailureTests
         solution.ReferencePackage(PackageReference.Failing);
         Assert.Equal(0, Package.Run($"restore \"{solution.FullName}\"").ExitCode);
         Package.MakeFail();
+        _ = Package.UpdatedVersion;
         using var visualStudio = new VisualStudio(solution);
-        visualStudio.AssertErrors(solution.InToggledWithoutPackage);
+        visualStudio.AssertErrors(SampleSolution.WithoutPackage(SampleSolution.Toggled));
 
         solution.ReferencePackage(PackageReference.Updated); // without a restart
         visualStudio.AssertErrors([]);
-    }
-}
-
-/// <summary>Opening a solution again, with the package and after it was removed.</summary>
-public sealed class ReopeningTests
-{
-    [Fact]
-    public void ReopenAndRemove()
-    {
-        var solution = new SampleSolution("reopening", SampleSolution.Toggled, SampleSolution.NoPackage);
-        List<Problem> others = solution.Expected.ToList();
-        for (int i = 0; i < 2; i++)
-        {
-            using var visualStudio = new VisualStudio(solution);
-            visualStudio.AssertErrors([]);
-            Assert.Empty(visualStudio.Seen.Except(others)); // not for a moment
-        }
-
-        solution.ReferencePackage(PackageReference.CommentedOut);
-        using var last = new VisualStudio(solution);
-        last.AssertErrors(solution.InToggledWithoutPackage);
     }
 }

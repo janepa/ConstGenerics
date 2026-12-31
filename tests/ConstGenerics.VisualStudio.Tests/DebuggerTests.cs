@@ -4,7 +4,8 @@ using Xunit;
 
 namespace ConstGenerics.VisualStudio.Tests;
 
-public sealed class DebuggerTests(VisualStudio visualStudio) : IClassFixture<VisualStudio>
+[Collection(nameof(VisualStudio))]
+public sealed class DebuggerTests(VisualStudio visualStudio)
 {
     [Fact]
     public void StepsThroughTheUsersCode()

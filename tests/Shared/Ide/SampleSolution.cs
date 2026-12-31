@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace ConstGenerics.Tests.Shared;
 
@@ -38,8 +39,8 @@ internal sealed class SampleSolution
     /// <summary>Const generics in a project without the package, next to ordinary code.</summary>
     public const string NoPackage = "NoPackage";
 
-    /// <summary>Its package reference is removed and added.</summary>
-    public const string Toggled = "Toggled";
+    /// <summary>Their package references are removed and added.</summary>
+    public const string Toggled = "Toggled", AlsoToggled = "AlsoToggled";
 
     /// <summary>Its code is edited, in <c>Edited.cs</c>.</summary>
     public const string Edited = "Edited";
@@ -80,6 +81,12 @@ internal sealed class SampleSolution
         """;
 
     private static readonly string ExamplesFolder = Path.Combine(Repository.Folder, "samples", "ConstGenerics.Examples");
+
+    /// <summary>The code of <see cref="Toggled"/> and <see cref="AlsoToggled"/>. Ordinary C# reports both lines.</summary>
+    private const string ToggledCode = /*lang=c#-test*/ """
+        public class Buffer<T, int Size> { public int Length => Size; }
+        public static class Uses { public static int Length => new Buffer<byte, 256>().Length; }
+        """;
 
     private static readonly Dictionary<string, (string Items, string File, string Code)> Projects = new()
     {
@@ -124,7 +131,7 @@ internal sealed class SampleSolution
                 }
             }
             """),
-        [Compiled] = (Reference + "<Reference Include=\"../Binary2/bin/Debug/net11.0/Binary.dll\" /><Reference Include=\"../Binary2/bin/Debug/net11.0/Binary2.dll\" />", "Compiled.cs", /*lang=c#-test*/ """
+        [Compiled] = (Reference + "<Reference Include=\"$(Binaries)/Binary.dll\" /><Reference Include=\"$(Binaries)/Binary2.dll\" />", "Compiled.cs", /*lang=c#-test*/ """
             using Binary;
             using Binary2;
 
@@ -324,10 +331,8 @@ internal sealed class SampleSolution
                 public Response<int, 404>? Constant; //! error
             }
             """),
-        [Toggled] = (Reference, "Toggled.cs", /*lang=c#-test*/ """
-            public class Buffer<T, int Size> { public int Length => Size; }
-            public static class Uses { public static int Length => new Buffer<byte, 256>().Length; }
-            """),
+        [Toggled] = (Reference, "Toggled.cs", ToggledCode),
+        [AlsoToggled] = (Reference, "AlsoToggled.cs", ToggledCode),
         [Edited] = (Reference, "Edited.cs", /*lang=c#-test*/ """
             public class Limited<T, int Capacity>
             {
@@ -351,6 +356,10 @@ internal sealed class SampleSolution
             """),
     };
 
+    /// <summary><see cref="Binary"/> and <see cref="Binary2"/>, which are built once for all solutions.</summary>
+    private static readonly string BinariesFolder = Package.CreateFolder("binaries");
+    private static readonly Lazy<Task> Binaries = new(() => Task.Run(BuildBinaries));
+
     static SampleSolution()
     {
         const string LatestSyntax = Reference + "</ItemGroup><PropertyGroup><LangVersion>preview</LangVersion><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup><ItemGroup>";
@@ -361,19 +370,18 @@ internal sealed class SampleSolution
 
     private readonly string[] _projects;
     private readonly string _folder;
-    private readonly string _version;
 
     /// <param name="projects">The names of the projects, or none for all.</param>
     public SampleSolution(string name, params string[] projects)
     {
         _projects = projects.Length > 0 ? projects : [.. Projects.Keys];
-        _version = Package.Version;
         _folder = Package.CreateFolder(name);
+        Task binaries = _projects.Contains(Compiled) ? Binaries.Value : Task.CompletedTask; // while the solution is restored
         foreach (string project in _projects)
         {
             (string items, string file, string code) = Projects[project];
             Directory.CreateDirectory(Path.Combine(_folder, project));
-            WriteProject(project, items);
+            WriteProject(_folder, project, items);
             File.WriteAllText(PathOf(project, file), code);
             foreach (string other in OtherFiles(project))
             {
@@ -381,28 +389,32 @@ internal sealed class SampleSolution
             }
         }
 
-        if (_projects.Contains(Compiled))
-        {
-            Directory.CreateDirectory(Path.Combine(_folder, "Binary"));
-            WriteProject("Binary", Reference);
-            File.WriteAllText(PathOf("Binary", "Binary.cs"), Binary);
-            Directory.CreateDirectory(Path.Combine(_folder, "Binary2"));
-            WriteProject("Binary2", Reference + "<ProjectReference Include=\"../Binary/Binary.csproj\" />");
-            File.WriteAllText(PathOf("Binary2", "Binary2.cs"), Binary2);
-            Run($"build \"{PathOf("Binary2", "Binary2.csproj")}\"");
-        }
-
         FullName = Path.Combine(_folder, "Samples.slnx");
         File.WriteAllText(FullName, $"<Solution>{string.Concat(_projects.Select(p => $"<Project Path=\"{p}/{p}.csproj\" />"))}</Solution>");
         Run($"restore \"{FullName}\"");
+        binaries.Wait();
+    }
 
-        static void Run(string arguments)
+    private static void BuildBinaries()
+    {
+        Write("Binary", Reference, Binary);
+        Write("Binary2", Reference + "<ProjectReference Include=\"../Binary/Binary.csproj\" />", Binary2);
+        Run($"build \"{Path.Combine(BinariesFolder, "Binary2")}\"");
+
+        void Write(string project, string items, string code)
         {
-            (int exitCode, string output) = Package.Run(arguments);
-            if (exitCode != 0)
-            {
-                throw new InvalidOperationException(output);
-            }
+            Directory.CreateDirectory(Path.Combine(BinariesFolder, project));
+            WriteProject(BinariesFolder, project, items);
+            File.WriteAllText(Path.Combine(BinariesFolder, project, project + ".cs"), code);
+        }
+    }
+
+    private static void Run(string arguments)
+    {
+        (int exitCode, string output) = Package.Run(arguments);
+        if (exitCode != 0)
+        {
+            throw new InvalidOperationException(output);
         }
     }
 
@@ -421,13 +433,14 @@ internal sealed class SampleSolution
         where line.Text.Contains("//! error", StringComparison.Ordinal)
         select new Problem(project, Projects[project].File, line.Number);
 
-    /// <summary>What ordinary C# reports in <see cref="Toggled"/>: the declaration and the use.</summary>
-    public IEnumerable<Problem> InToggledWithoutPackage => [new(Toggled, "Toggled.cs", 1), new(Toggled, "Toggled.cs", 2)];
+    /// <summary>What ordinary C# reports in these projects, <see cref="Toggled"/> or <see cref="AlsoToggled"/>: the declaration and the use.</summary>
+    public static IEnumerable<Problem> WithoutPackage(params string[] projects) =>
+        projects.SelectMany(project => new[] { 1, 2 }.Select(line => new Problem(project, project + ".cs", line)));
 
     public string PathOf(string project, string file) => Path.Combine(_folder, project, file);
 
-    /// <summary>Saves the project <see cref="Toggled"/>, as an editor does.</summary>
-    public void ReferencePackage(PackageReference how) => WriteProject(Toggled, how switch
+    /// <summary>Saves the project <see cref="Toggled"/>, or <see cref="AlsoToggled"/>, as an editor does.</summary>
+    public void ReferencePackage(PackageReference how, string project = Toggled) => WriteProject(_folder, project, how switch
     {
         PackageReference.Installed => Reference,
         PackageReference.Updated => Reference.Replace("$(PackageUnderTest)", Package.UpdatedVersion),
@@ -436,7 +449,7 @@ internal sealed class SampleSolution
         _ => "",
     });
 
-    private void WriteProject(string project, string items) => File.WriteAllText(PathOf(project, project + ".csproj"), $"""
+    private static void WriteProject(string folder, string project, string items) => File.WriteAllText(Path.Combine(folder, project, project + ".csproj"), $"""
         <Project Sdk="Microsoft.NET.Sdk">
           <PropertyGroup>
             <TargetFramework>net11.0</TargetFramework>
@@ -444,7 +457,7 @@ internal sealed class SampleSolution
             <OutputType>{(project switch { Started => "WinExe", Examples => "Exe", _ => "Library" })}</OutputType>
           </PropertyGroup>
           <ItemGroup>
-            {items.Replace("$(PackageUnderTest)", _version)}
+            {items.Replace("$(PackageUnderTest)", Package.Version).Replace("$(Binaries)", Path.Combine(BinariesFolder, "Binary2", "bin", "Debug", "net11.0"))}
           </ItemGroup>
         </Project>
         """);
