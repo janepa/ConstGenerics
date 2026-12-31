@@ -118,17 +118,19 @@ public abstract partial class PackageTests
         [Theory]
         [InlineData("", false)]
         [InlineData("-p:UseSharedCompilation=false", true)]
+        [InlineData("-p:_ConstGenericsUseLauncher=false", true)] // as on Linux and macOS
         public void OnlyTheProcessThatCompilesIsExtended(string option, bool withoutServer)
         {
             Assert.SkipUnless(withoutServer || OperatingSystem.IsWindows(), "The package only uses a compiler server on Windows.");
-            string folder = Create("Extended" + withoutServer, Program, Reference);
+            string folder = Create("Extended" + Regex.Replace(option, @"\W", ""), Program, Reference);
             string temporary = Path.Combine(folder, "temporary"), logs = Path.Combine(temporary, "ConstGenerics", "logs");
             Directory.CreateDirectory(logs);
 
             var variables = new Dictionary<string, string> { ["TMP"] = temporary, ["TEMP"] = temporary, ["TMPDIR"] = temporary };
             Assert.Empty(Errors(Package.Run($"build -nologo -v q {option}", folder, variables).Output));
 
-            string csc = Assert.Single(Directory.GetFiles(logs).Select(ReadLog), log => log.Contains("csc.dll"));
+            // The SDK runs csc.dll, csc.exe, or csc on Linux and macOS.
+            string csc = Assert.Single(Directory.GetFiles(logs).Select(ReadLog), log => Regex.IsMatch(log, @"startup hook in .*[\\/]csc(\.dll|\.exe)?\r?\n"));
             Assert.Equal(withoutServer, csc.Contains("compiler extended"));
         }
 
