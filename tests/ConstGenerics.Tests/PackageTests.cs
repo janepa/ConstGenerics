@@ -134,6 +134,36 @@ public abstract partial class PackageTests
             Assert.Equal(withoutServer, csc.Contains("compiler extended"));
         }
 
+        /// <summary>Another package can have a program that reads the project's code with a C# compiler of its own, as MultipleInheritance does.</summary>
+        [Theory]
+        [InlineData("")]
+        [InlineData("-p:_ConstGenericsUseLauncher=false")] // as on Linux and macOS
+        public void AnotherProgramInTheBuildCanReadTheCode(string option)
+        {
+            string root = Package.CreateFolder("Reader" + Regex.Replace(option, @"\W", ""));
+            string tool = Path.Combine(root, "Tool"), app = Path.Combine(root, "App"), libraries = AppContext.BaseDirectory;
+            WriteProject(tool, "Tool", """
+                using System;
+                using System.IO;
+                using System.Linq;
+                using Microsoft.CodeAnalysis.CSharp;
+
+                var options = new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: ["CONST_GENERICS"]);
+                int errors = CSharpSyntaxTree.ParseText(File.ReadAllText(args[0]), options).GetDiagnostics().Count();
+                Console.WriteLine($"The tool found {errors} errors");
+                """, $"<Reference Include=\"{libraries}Microsoft.CodeAnalysis.dll;{libraries}Microsoft.CodeAnalysis.CSharp.dll\" />", "net11.0", "Exe");
+            Assert.Empty(Errors(Build(tool)));
+            WriteProject(app, "App", Program, Reference, "net11.0", "Exe");
+            File.WriteAllText(Path.Combine(app, "Directory.Build.targets"), $"""
+                <Project>
+                  <Target Name="ReadCode" AfterTargets="Build">
+                    <Exec Command="dotnet exec &quot;{Path.Combine(tool, "bin", "Debug", "net11.0", "Tool.dll")}&quot; App.cs" EnvironmentVariables="$(CscEnvironment)" StandardOutputImportance="high" />
+                  </Target>
+                </Project>
+                """);
+            Assert.Contains("The tool found 0 errors", Package.Run($"build -nologo -v m {option}", app).Output);
+        }
+
         /// <summary>The program that starts the compiler uses the .NET runtime of the SDK, wherever that is.</summary>
         [Fact]
         public void BuildsWhenAnotherDotnetIsTheUsualOne()

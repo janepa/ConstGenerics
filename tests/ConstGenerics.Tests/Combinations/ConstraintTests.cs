@@ -248,6 +248,15 @@ public sealed class ConstraintTests : CombinationTests
         static class P { public static object? Run() => new A<string, 5>().P; }
         """);
 
+    /// <summary>As a source generator that doesn't know constants writes it.</summary>
+    [Fact]
+    public Task PartialClassWithoutTheType() => Returns("5", """
+        partial class A<T, int N>;
+        partial class A<T, N> { public int P => N; }
+
+        static class P { public static object? Run() => new A<string, 5>().P; }
+        """);
+
     [Fact]
     public Task Override() => Returns("6", """
         abstract class A { public abstract int M<T, int N>(T x) where T : struct, IConvertible; }

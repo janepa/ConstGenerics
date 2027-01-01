@@ -11,6 +11,8 @@ using ConstGenerics;
 /// Extends the compiler with <c>ConstGenerics.CompilerExtension</c>. The .NET runtime calls <see cref="Initialize"/>:
 /// <list type="bullet">
 /// <item>when the compiler (csc) or its server (VBCSCompiler) starts, because of the variable <c>DOTNET_STARTUP_HOOKS</c>;</item>
+/// <item>when another program that compiles the project's code starts in a build with that variable, such as the source rewriter of
+/// another package. The package's targets put the variable into <c>CscEnvironment</c>;</item>
 /// <item>in the compiler service of an editor, which is running already, because <c>ConstGenerics.BuildTasks</c> asks the runtime to.
 /// It asks again when the package was updated.</item>
 /// </list>
@@ -45,6 +47,9 @@ internal static class StartupHook
                         ExtendWhenLoaded(inEditor: false);
                     }
 
+                    break;
+                case var _ when Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS")?.Contains(Path.GetFileName(s_hook), StringComparison.OrdinalIgnoreCase) == true:
+                    ExtendWhenLoaded(inEditor: false);
                     break;
                 default:
                     lock (Lock)

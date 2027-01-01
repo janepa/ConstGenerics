@@ -70,6 +70,10 @@ public sealed class ErrorTests
     [InlineData(/*lang=c#-test*/ "class A<T, int N> where M : class { }", "CS0699 'A<T, N>' does not define type parameter 'M'")]
     [InlineData(/*lang=c#-test*/ "class A<int N> where N : class { } class B { object x = new A<5>(); }", "CS0452 The type '5' must be a reference type in order to use it as parameter 'N' in the generic type or method 'A<N>'")]
     [InlineData(/*lang=c#-test*/ "class A<int N> where N : IDisposable { public int P => N; } class B { object x = new A<5>(); }", "CS0315 The type '5' cannot be used as type parameter 'N' in the generic type or method 'A<N>'. There is no boxing conversion from '5' to 'System.IDisposable'.")]
+    // Parts of a class that don't fit together
+    [InlineData(/*lang=c#-test*/ "partial class A<int N> { } partial class A<string N> { }", "CS1067 Partial declarations of 'A<N>' must have the same type parameter names and variance modifiers in the same order")]
+    [InlineData(/*lang=c#-test*/ "partial class A<int N> { } partial class A<M> { }", "CS1067 Partial declarations of 'A<N>' must have the same type parameter names and variance modifiers in the same order")]
+    [InlineData(/*lang=c#-test*/ "partial interface I<in T, int N> { } partial interface I<T, N> { }", "CS1067 Partial declarations of 'I<T, N>' must have the same type parameter names and variance modifiers in the same order")]
     // Patterns
     [InlineData(/*lang=c#-test*/ "class A<int N> { int M(int v) { switch (v) { case N: return 1; case N: return 2; } return 0; } }", "CS8120 The switch case is unreachable. It has already been handled by a previous case or it is impossible to match.")]
     [InlineData(/*lang=c#-test*/ "class A<int N> { bool M(string v) => v is N; }", "CS0029 Cannot implicitly convert type 'int' to 'string'")]

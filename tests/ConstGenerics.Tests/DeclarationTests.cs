@@ -25,6 +25,23 @@ public sealed class DeclarationTests
     [InlineData("[AttributeUsage(AttributeTargets.GenericParameter)] class MarkAttribute : Attribute; class A<[Mark] int N> { public int P => N; }", "new A<5>().P", 5)]
     public void Types(string declaration, string expression, object expected) => Assert.Equal(expected, Language.Evaluate(expression, declaration));
 
+    /// <summary>A source generator that doesn't know constants writes its part of the class without the type of <c>N</c>.</summary>
+    // lang=c#-test
+    [Theory]
+    [InlineData("partial class A<int N> { } partial class A<N> { public int P => N; }", "new A<5>().P", 5)]
+    [InlineData("partial class A<N> { public int P => N; } partial class A<int N> { }", "new A<5>().P", 5)]
+    [InlineData("partial class A<N> { } partial class A<int N> { public int P => N; } partial class A<N> { public int Q => N + P; }", "new A<5>().Q", 10)]
+    [InlineData("partial class A<T, int N> { } partial class A<T, N> where T : class { public int P => N; }", "new A<string, 5>().P", 5)]
+    [InlineData("partial class A<T, int N> where T : class { } partial class A<T, N> { public int P => N; }", "new A<string, 5>().P", 5)]
+    [InlineData("partial class A<T, T V> { } partial class A<T, V> { public T P => V; }", "new A<string, \"x\">().P", "x")]
+    [InlineData("partial class A<DayOfWeek Day> { } partial class A<Day> { public string P => Day.ToString(); }", "new A<DayOfWeek.Friday>().P", "Friday")]
+    [InlineData("partial struct A<int N> { } partial struct A<N> { public int P => N; }", "new A<5>().P", 5)]
+    [InlineData("partial record A<int N>(int X) { } partial record A<N> { public int P => N + X; }", "new A<5>(2).P", 7)]
+    [InlineData("partial interface I<in T, int N> { } partial interface I<in T, N> { int P => N; } class A : I<string, 5>;", "((I<string, 5>)new A()).P", 5)]
+    [InlineData("partial class A<int N> { public partial class B<int M> { } } partial class A<N> { partial class B<M> { public int P => N * M; } }", "new A<5>.B<2>().P", 10)]
+    [InlineData("class Base<int N> { public int P => N; } partial class A<int N> : Base<N + 1> { } partial class A<N> { public int Q => P + N; }", "new A<5>().Q", 11)]
+    public void PartsWithoutTheType(string declaration, string expression, object expected) => Assert.Equal(expected, Language.Evaluate(expression, declaration));
+
     // lang=c#-test
     [Theory]
     [InlineData("Tools.Twice<21>()", 42)]

@@ -48,6 +48,10 @@ internal static partial class Patches
                 case ErrorCode.ERR_IllegalVarianceSyntax when diag.Location.SourceTree is { } tree && IsEnabled(tree.Options):
                     return tree.GetRoot().FindToken(diag.Location.SourceSpan.Start).Kind() is SyntaxKind.InKeyword or SyntaxKind.OutKeyword;
 
+                // partial class Buffer<int Size> and partial class Buffer<Size>
+                case ErrorCode.ERR_PartialWrongTypeParamsVariance when diag is DiagnosticWithInfo { Info.Arguments: [var partial] } && Unwrap(partial) is NamedTypeSymbol type:
+                    return !OnlyLeaveOutConstants(type);
+
                 case ErrorCode.WRN_UnreferencedVarAssg when diag.Location.SourceTree is { } tree && UsedLocals.TryGetValue(tree, out var used):
                     return !used.ContainsKey(diag.Location.SourceSpan);
 

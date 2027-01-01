@@ -116,22 +116,61 @@ internal static partial class Patches
 
     private static void AddConstraints(Binder __instance, TypeParameterListSyntax typeParameterList, ref ImmutableArray<TypeParameterConstraintClause> __result)
     {
-        SeparatedSyntaxList<TypeParameterSyntax> parameters = typeParameterList.Parameters;
-        if (!parameters.Any(IsConstant) || Constants.FindLibrary(__instance.Compilation) is not { } library)
+        TypeParameterSyntax?[] constants = FindConstants(__instance, typeParameterList);
+        if (constants.All(static constant => constant is null) || Constants.FindLibrary(__instance.Compilation) is not { } library)
         {
             return;
         }
 
-        for (int i = 0; i < parameters.Count && i < __result.Length; i++)
+        for (int i = 0; i < constants.Length && i < __result.Length; i++)
         {
             TypeParameterConstraintClause clause = __result[i];
-            if (IsConstant(parameters[i]) && !clause.ConstraintTypes.Any(type => Constants.IsInterface(type.Type, out _)))
+            if (constants[i] is { } constant && !clause.ConstraintTypes.Any(type => Constants.IsInterface(type.Type, out _)))
             {
+                // Another part of the class may be in a file with other using directives.
+                Binder binder = constant.Parent == typeParameterList ? __instance : __instance.Compilation.GetBinder(constant);
                 __result = __result.SetItem(i, TypeParameterConstraintClause.Create(
                     clause.Constraints | TypeParameterConstraintKind.ValueType,
-                    clause.ConstraintTypes.Add(MakeConstraint(library, __instance, parameters[i]))));
+                    clause.ConstraintTypes.Add(MakeConstraint(library, binder, constant))));
             }
         }
+    }
+
+    /// <summary>
+    /// The declarations <c>int N</c> in a list, and null for other parameters. One part of a partial class is enough to say that <c>N</c> is
+    /// an <c>int</c>, as with other constraints. A source generator that doesn't know constants writes <c>partial class Buffer&lt;T, Size&gt;</c>.
+    /// </summary>
+    private static TypeParameterSyntax?[] FindConstants(Binder binder, TypeParameterListSyntax list)
+    {
+        TypeParameterSyntax?[] constants = [.. list.Parameters.Select(parameter => IsConstant(parameter) ? parameter : null)];
+        if (list.Parent is TypeDeclarationSyntax && binder.ContainingMemberOrLambda is NamedTypeSymbol { DeclaringSyntaxReferences: { Length: > 1 } parts })
+        {
+            foreach (TypeParameterListSyntax other in FindParameterLists(parts))
+            {
+                for (int i = 0; i < constants.Length && i < other.Parameters.Count; i++)
+                {
+                    constants[i] ??= IsConstant(other.Parameters[i]) && other.Parameters[i].Identifier.ValueText == list.Parameters[i].Identifier.ValueText ? other.Parameters[i] : null;
+                }
+            }
+        }
+
+        return constants;
+    }
+
+    private static IEnumerable<TypeParameterListSyntax> FindParameterLists(ImmutableArray<SyntaxReference> parts) =>
+        parts.Select(part => (part.GetSyntax() as TypeDeclarationSyntax)?.TypeParameterList).OfType<TypeParameterListSyntax>();
+
+    /// <summary>Whether the parts of a partial class only differ in that some say <c>int N</c> and others <c>N</c>.</summary>
+    private static bool OnlyLeaveOutConstants(NamedTypeSymbol type)
+    {
+        TypeParameterListSyntax[] lists = [.. FindParameterLists(type.DeclaringSyntaxReferences)];
+        return Enumerable.Range(0, type.Arity).All(i =>
+        {
+            TypeParameterSyntax[] parameters = [.. lists.Select(list => list.Parameters[i])];
+            string[] keywords = [.. parameters.Select(parameter => parameter.VarianceKeyword.ValueText).Distinct()];
+            return parameters.All(parameter => parameter.Identifier.ValueText == parameters[0].Identifier.ValueText)
+                && (keywords.Length == 1 || (keywords.Length == 2 && keywords.Contains("") && parameters.All(parameter => IsConstant(parameter) || parameter.VarianceKeyword.IsKind(SyntaxKind.None))));
+        });
     }
 
     private static void AddMethodConstraintTypes(Binder withTypeParametersBinder, TypeParameterListSyntax? typeParameterList, ref ImmutableArray<ImmutableArray<TypeWithAnnotations>> __result)

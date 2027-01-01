@@ -27,6 +27,9 @@
     It has an .exe for each kind of processor, and DOTNET_ROOT_X64 (or _ARM64, _X86) says where its .NET runtime is: with
     the SDK, which may not be in the usual folder.
     Elsewhere, the compiler gets the hook directly, always without a server, which is slower.
+
+    Other packages may run a program of their own that reads the project's code with a C# compiler, as MultipleInheritance does.
+    With the variables in CscEnvironment, that one gets the hook too. So they also have the hook where the launcher sets it itself.
   -->
   <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(_ConstGenericsCompilerIsSet)' != 'true'">
     <_ConstGenericsCompilerIsSet>true</_ConstGenericsCompilerIsSet>
@@ -37,6 +40,7 @@
     <CscToolPath>$(ConstGenericsRoot)tools</CscToolPath>
     <CscToolExe>ConstGenerics.Compiler.$(NETCoreSdkRuntimeIdentifier).exe</CscToolExe>
     <CscEnvironment>$(CscEnvironment);$(NETCoreSdkRuntimeIdentifier.Replace('win-', 'DOTNET_ROOT_').ToUpperInvariant())=$(NetCoreRoot)</CscEnvironment>
+    <CscEnvironment>$(CscEnvironment);DOTNET_STARTUP_HOOKS=$(ConstGenericsRoot)tools\ConstGenerics.StartupHook.dll</CscEnvironment>
     <CscEnvironment>$(CscEnvironment);CONST_GENERICS_CSC=$([MSBuild]::NormalizePath('$(NetCoreRoot)', 'sdk', '$(NETCoreSdkVersion)', 'Roslyn', 'bincore', 'csc.dll'));CONST_GENERICS_SERVER=$(ConstGenericsCompilerServer)</CscEnvironment>
   </PropertyGroup>
   <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(_ConstGenericsUseLauncher)' != 'true' and !$(CscEnvironment.Contains('ConstGenerics.StartupHook'))">

@@ -168,7 +168,9 @@ internal static partial class EnginePatches
     /// The <c>int</c> of a parameter <c>int N</c> with this name around an expression. This only looks at the code, because Rider
     /// asks for the type of an expression while it finds out what its name means. Something closer can hide the parameter.
     /// </summary>
-    private static ITypeUsage? FindVisible(IReferenceExpression expression) => FindDeclaration(expression) is { } parameter ? FindTypeUsage(parameter) : null;
+    private static ITypeUsage? FindVisible(IReferenceExpression expression) => FindDeclaration(expression) is { } parameter
+        ? FindTypeUsage(parameter) ?? (parameter.DeclaredElement is { } element ? FindTypeUsage(element) : null) // another part of the class can have it
+        : null;
 
     private static ITypeParameterDeclaration? FindDeclaration(IReferenceExpression expression)
     {
@@ -205,7 +207,7 @@ internal static partial class EnginePatches
         try
         {
             if (__result.ResolveErrorType == CSharpResolveErrorType.PARAMETER_NOT_VALID_HERE && ((IReference)__instance).GetTreeNode() is IReferenceExpression expression
-                && FindDeclaration(expression) is { } parameter && FindTypeUsage(parameter) is not null)
+                && FindVisible(expression) is not null)
             {
                 __result = new ResolveResultWithInfo(__result.Result, ResolveErrorType.OK);
             }
