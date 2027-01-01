@@ -112,7 +112,7 @@ For a new Rider release, change `RiderVersion` and `RiderBuild` in the project f
 | `src/ConstGenerics` | The runtime library (`net8.0` and `net11.0`): `IConst<T>` and the types that stand for constants. |
 | `src/ConstGenerics.CompilerExtension` | The patches for the C# compiler, and the analyzer that reports CG0001 and CG0002 (`netstandard2.0`, Roslyn 5.12). Harmony is embedded in it. |
 | `src/ConstGenerics.Editor` | What only an editor needs: completion of constants, and everything that lets a running compiler service switch to const generics without showing false errors. |
-| `src/ConstGenerics.StartupHook` | Loads the extension into the compiler, its server or Visual Studio's service. |
+| `src/ConstGenerics.StartupHook` | Loads the extension into the compiler, its server or the service of an editor (`net8.0` and `net11.0`). Builds use the one for .NET 11. Editors use the one for .NET 8, because Visual Studio and VS Code run the compiler on .NET 10, which can't load the other. |
 | `src/ConstGenerics.Compiler` | A small program that builds on Windows run instead of the compiler (`net11.0`). It runs the real one with the startup hook. |
 | `src/ConstGenerics.BuildTasks` | The build tasks that editors run when they load a project: `ExtendEditor` for Visual Studio and VS Code, `AddRiderPlugin` for Rider. |
 | `src/ConstGenerics.Package` | Packs all of this into the NuGet package, with the MSBuild targets. |

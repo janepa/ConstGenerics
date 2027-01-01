@@ -17,8 +17,9 @@
                                ..\..\src\ConstGenerics.Editor\ConstGenerics.Editor.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <!-- Only for build ordering. -->
-    <ProjectReference Include="..\..\src\ConstGenerics.StartupHook\ConstGenerics.StartupHook.csproj;
-                               ..\..\src\ConstGenerics.Compiler\ConstGenerics.Compiler.csproj;
+    <ProjectReference Include="..\..\src\ConstGenerics.StartupHook\ConstGenerics.StartupHook.csproj" SetTargetFramework="TargetFramework=net8.0" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
+    <ProjectReference Include="..\..\src\ConstGenerics.StartupHook\ConstGenerics.StartupHook.csproj" SetTargetFramework="TargetFramework=net11.0" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
+    <ProjectReference Include="..\..\src\ConstGenerics.Compiler\ConstGenerics.Compiler.csproj;
                                ..\..\src\ConstGenerics.BuildTasks\ConstGenerics.BuildTasks.csproj"
                       ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
   </ItemGroup>

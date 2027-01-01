@@ -30,7 +30,7 @@ internal static class StartupHook
 
     public static void Initialize()
     {
-        Log.Write("startup hook in " + Environment.GetCommandLineArgs()[0]);
+        Log.Write($"startup hook {s_hook} in {Environment.GetCommandLineArgs()[0]}");
         try
         {
             switch (Path.GetFileNameWithoutExtension(Environment.GetCommandLineArgs()[0]))
@@ -161,7 +161,10 @@ internal static class StartupHook
                     context = new UpdateContext(context);
                 }
 
-                string folder = Path.Combine(Path.GetDirectoryName(s_hook)!, "..", "analyzers", "dotnet", "cs");
+                // <package>\tools or <package>\tools\net11.0
+                string tools = Path.GetDirectoryName(s_hook)!;
+                tools = Path.GetFileName(tools) == "tools" ? tools : Path.GetDirectoryName(tools)!;
+                string folder = Path.Combine(tools, "..", "analyzers", "dotnet", "cs");
                 Assembly extension = Load("ConstGenerics.CompilerExtension");
                 if (inEditor)
                 {

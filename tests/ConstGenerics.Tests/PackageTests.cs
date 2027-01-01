@@ -130,8 +130,9 @@ public abstract partial class PackageTests
             Assert.Empty(Errors(Package.Run($"build -nologo -v q {option}", folder, variables).Output));
 
             // The SDK runs csc.dll, csc.exe, or csc on Linux and macOS.
-            string csc = Assert.Single(Directory.GetFiles(logs).Select(ReadLog), log => Regex.IsMatch(log, @"startup hook in .*[\\/]csc(\.dll|\.exe)?\r?\n"));
+            string csc = Assert.Single(Directory.GetFiles(logs).Select(ReadLog), log => Regex.IsMatch(log, @"startup hook .* in .*[\\/]csc(\.dll|\.exe)?\r?\n"));
             Assert.Equal(withoutServer, csc.Contains("compiler extended"));
+            Assert.Matches(@"startup hook .*[\\/]tools[\\/]net11\.0[\\/]ConstGenerics\.StartupHook\.dll in ", csc); // the other one is for editors
         }
 
         /// <summary>Another package can have a program that reads the project's code with a C# compiler of its own, as MultipleInheritance does.</summary>

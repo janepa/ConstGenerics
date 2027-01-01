@@ -40,12 +40,12 @@
     <CscToolPath>$(ConstGenericsRoot)tools</CscToolPath>
     <CscToolExe>ConstGenerics.Compiler.$(NETCoreSdkRuntimeIdentifier).exe</CscToolExe>
     <CscEnvironment>$(CscEnvironment);$(NETCoreSdkRuntimeIdentifier.Replace('win-', 'DOTNET_ROOT_').ToUpperInvariant())=$(NetCoreRoot)</CscEnvironment>
-    <CscEnvironment>$(CscEnvironment);DOTNET_STARTUP_HOOKS=$(ConstGenericsRoot)tools\ConstGenerics.StartupHook.dll</CscEnvironment>
+    <CscEnvironment>$(CscEnvironment);DOTNET_STARTUP_HOOKS=$(ConstGenericsRoot)tools\net11.0\ConstGenerics.StartupHook.dll</CscEnvironment>
     <CscEnvironment>$(CscEnvironment);CONST_GENERICS_CSC=$([MSBuild]::NormalizePath('$(NetCoreRoot)', 'sdk', '$(NETCoreSdkVersion)', 'Roslyn', 'bincore', 'csc.dll'));CONST_GENERICS_SERVER=$(ConstGenericsCompilerServer)</CscEnvironment>
   </PropertyGroup>
   <PropertyGroup Condition="'$(_ConstGenericsIsOn)' == 'true' and '$(_ConstGenericsUseLauncher)' != 'true' and !$(CscEnvironment.Contains('ConstGenerics.StartupHook'))">
     <UseSharedCompilation>false</UseSharedCompilation>
-    <CscEnvironment>$(CscEnvironment);DOTNET_STARTUP_HOOKS=$(ConstGenericsRoot)tools/ConstGenerics.StartupHook.dll</CscEnvironment>
+    <CscEnvironment>$(CscEnvironment);DOTNET_STARTUP_HOOKS=$(ConstGenericsRoot)tools/net11.0/ConstGenerics.StartupHook.dll</CscEnvironment>
   </PropertyGroup>
 
   <!--

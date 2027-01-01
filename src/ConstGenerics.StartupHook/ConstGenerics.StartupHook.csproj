@@ -2,8 +2,11 @@
 
   <!-- The .NET runtime runs this in the compiler's process, before the compiler parses a file. See StartupHook.cs. -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
-    <PackageFolder>tools</PackageFolder>
+    <!-- Builds run the compiler on .NET 11, and use the hook for it. Editors use the other one: Visual Studio and VS Code run the
+         compiler on .NET 10, which can't load an assembly for .NET 11. -->
+    <TargetFrameworks>net8.0;net11.0</TargetFrameworks>
+    <PackageFolder Condition="'$(TargetFramework)' == 'net8.0'">tools</PackageFolder>
+    <PackageFolder Condition="'$(TargetFramework)' == 'net11.0'">tools\net11.0</PackageFolder>
   </PropertyGroup>
 
   <ItemGroup>

@@ -12,6 +12,8 @@ namespace ConstGenerics;
 /// </summary>
 internal static class Program
 {
+    private static readonly string Hook = Path.Combine(AppContext.BaseDirectory, "net11.0", "ConstGenerics.StartupHook.dll");
+
     private static int Main(string[] arguments)
     {
         string? compiler = Environment.GetEnvironmentVariable(Names.CompilerVariable);
@@ -34,7 +36,7 @@ internal static class Program
             start.ArgumentList.Add(argument);
         }
 
-        start.Environment["DOTNET_STARTUP_HOOKS"] = Path.Combine(AppContext.BaseDirectory, "ConstGenerics.StartupHook.dll");
+        start.Environment["DOTNET_STARTUP_HOOKS"] = Hook;
         start.Environment["DOTNET_ROOT"] = dotnet;
         using Process process = Process.Start(start)!;
         process.WaitForExit();
@@ -44,9 +46,8 @@ internal static class Program
     /// <summary>A server only fits one user, one compiler and one build of the extension.</summary>
     private static string Id(string compiler)
     {
-        string tools = AppContext.BaseDirectory;
-        string extension = Path.GetFullPath(Path.Combine(tools, "..", "analyzers", "dotnet", "cs", "ConstGenerics.CompilerExtension.dll"));
-        long time = Math.Max(File.GetLastWriteTimeUtc(extension).Ticks, File.GetLastWriteTimeUtc(Path.Combine(tools, "ConstGenerics.StartupHook.dll")).Ticks);
+        string extension = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "analyzers", "dotnet", "cs", "ConstGenerics.CompilerExtension.dll"));
+        long time = Math.Max(File.GetLastWriteTimeUtc(extension).Ticks, File.GetLastWriteTimeUtc(Hook).Ticks);
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{Environment.UserName}|{compiler}|{extension}|{time}".ToUpperInvariant()));
         return Convert.ToHexStringLower(hash.AsSpan(0, 10));
     }
